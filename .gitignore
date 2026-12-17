@@ -1,0 +1,6 @@
+build/
+shots/
+*.wad
+*.bin
+*.elf
+*.map
