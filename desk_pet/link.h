@@ -15,7 +15,7 @@ struct LineReader { // plain apps may not send a newline, so a short pause also 
   char b[256]; int n = 0; uint32_t last = 0;
   void feed(const uint8_t *d, size_t len) { for (size_t i = 0; i < len; i++) { uint8_t c = d[i];
       if (c == 0xE2 && i + 2 < len && d[i+1] == 0x80 && (d[i+2] == 0x99 || d[i+2] == 0x98)) { c = '\''; i += 2; } // curly apostrophe
-      if (c == '\n' || c == '\r') flush(); else if (c >= 32 && c < 127 && n < (int)sizeof b - 1) b[n++] = c; } last = millis(); }
+      if (c == '\n' || c == '\r') flush(); else if (((c >= 32 && c < 127) || c == 9) && n < (int)sizeof b - 1) b[n++] = c; } last = millis(); }
   void flush() { if (n) { b[n] = 0; n = 0; pushLine(b); } }
   void tick() { if (n && millis() - last > 400) flush(); } };
 static LineReader ble_, usb_; static portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED; static uint8_t in_[1024]; static volatile int inN;

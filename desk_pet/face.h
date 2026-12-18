@@ -54,10 +54,12 @@ static const uint32_t STAR_WHITE = 0xF6F2FF, STAR_BLUE = 0x5B74F2, GLOW_PURPLE =
 static struct Face {
   Mood mood = NORMAL; bool chat = false, talking = false; float s = 1, night = 0;
   Eye L, R; bool started = false; uint32_t nextBlink = 2000, blinkAt = 0, gazeAt = 0; float gx = 0, gy = 0;
+  bool forced = false; float fgx = 0, fgy = 0;   // a game steers the gaze
   // where each mood puts the eyes, before the face is moved and scaled
   void target(Eye &l, Eye &r, uint32_t t) {
-    // Lil Guy "starboy": white eyes, big round periwinkle pupils
-    Eye b = {0, 0, 62, 70, 0, 0, 0, 0, 0, 0, gy * .7f + .12f, .5f, .45f, 0, C3(STAR_WHITE), C3(STAR_BLUE)}; l = b; r = b;
+    // the chosen look; "classic" is Lil Guy style white eyes with big round periwinkle pupils
+    const LookDef &lk = LOOKS[pet.look]; const PupilDef &pd = PUPILS[pet.pupil];
+    Eye b = {0, 0, 62, 70, 0, 0, 0, 0, 0, 0, gy * .7f + .12f, pd.w, pd.h, 0, C3(lk.white), C3(lk.pupil)}; l = b; r = b;
     l.rot = -.13f; r.rot = .13f; l.px = .32f + gx * .6f; r.px = -.32f + gx * .6f;  // separate ovals leaning outward, pupils toward the middle
     auto both = [&](auto f) { f(l); f(r); };
     switch (mood) {
@@ -74,12 +76,19 @@ static struct Face {
       default: break; }
     if (talking && mood != ASLEEP) { float k = 1 + .07f * sinf(t / 65.0f); l.ry *= k; r.ry *= k; }
   }
+  // rain, snow or lightning behind the eyes, from the live weather
+  void weatherFx(uint32_t t) {
+    if (!pet.wx || chat) return; int c = pet.wcode; bool storm = c >= 95, rain = (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || storm, snow = (c >= 71 && c <= 77) || c == 85 || c == 86;
+    if (storm && (t / 50) % 97 == 0) g.fillScreen(0x1E1C33u);
+    if (rain) for (int i = 0; i < 26; i++) { int x = (i * 97 + (int)(t / 30)) % 340 - 10, y = (int)((t / 4 + i * 61) % 270) - 20; g.drawLine(x, y, x - 3, y + 9, 0x24345Eu); }
+    if (snow) for (int i = 0; i < 30; i++) { int y = (int)((t / 28 + i * 53) % 260) - 10, x = (i * 71) % 320 + (int)(6 * sinf(t / 700.0f + i)); g.fillCircle(x, y, 1 + i % 2, 0x8E95B8u); } }
   void draw() {
-    uint32_t t = millis(); fb = (uint16_t *)g.getBuffer(); g.fillScreen(0); night += ((mood == ASLEEP ? 1.f : 0.f) - night) * .06f;
+    uint32_t t = millis(); fb = (uint16_t *)g.getBuffer(); g.fillScreen(0); weatherFx(t); night += ((mood == ASLEEP ? 1.f : 0.f) - night) * .06f;
     s += ((chat ? .42f : 1) - s) * .22f;  // (frame-based; fine for a short slide)
     // eyes wander, blink, and look at the bubbles while chatting
     if (t > gazeAt) { gx = random(-100, 101) / 110.0f; gy = random(-100, 101) / 160.0f; gazeAt = t + random(900, 3200); }
     if (chat) { gx = .7f; gy = 0; }
+    if (forced) { gx = fgx; gy = fgy; }
     if (t > nextBlink) { blinkAt = t; nextBlink = t + random(2200, 5500); }
     Eye l, r; target(l, r, t);
     if (mood != ASLEEP && t - blinkAt < 150) { float k = 1 - fabsf((t - blinkAt) / 75.0f - 1); l.lidT = max(l.lidT, k); r.lidT = max(r.lidT, k); }
@@ -108,7 +117,7 @@ static struct Face {
     if (mood == CURIOUS) { g.setFont(&fonts::FreeSansBold18pt7b); g.setTextSize(sc * 1.2f + .3f); g.setTextColor(0xC9C2F2u); g.setCursor(fx + 96 * sc, max(4, top - (int)((t / 350) % 2) * u)); g.print("?"); g.setTextSize(1); }
     if (mood == THINKING) for (int i = 0; i < 3; i++) g.fillSmoothCircle(fx + 80 * sc + i * 16 * sc, max(8, top + 4), (t / 300) % 4 > (uint32_t)i ? 3 + 2 * sc : 2, 0xC9C2F2u);
     if (mood == ASLEEP) { g.setFont(&fonts::FreeSansBold12pt7b); for (int i = 0; i < 3; i++) { float q = fmodf(t / 2600.0f + i / 3.0f, 1); g.setTextSize((.6f + q * .9f) * (.5f + sc / 2)); g.setTextColor(U(lerpC(C3(0xC9C2F2), C3(0), q * q))); g.setCursor(fx + (70 + 50 * q) * sc, fy - (10 + 90 * q) * sc); g.print("z"); } g.setTextSize(1); }
-    if (mood == LISTENING) for (int i = 0; i < 5; i++) { int bh = (4 + 16 * fabsf(sinf(t / 130.0f + i * .9f))) * sc + 2; g.fillSmoothRoundRect(fx - 30 * sc + i * 14 * sc - 3, min(232 - bh, (int)(fy + 104 * sc - bh / 2)), 6, bh, 3, STAR_BLUE); }
+    if (mood == LISTENING) for (int i = 0; i < 5; i++) { int bh = (4 + 16 * fabsf(sinf(t / 130.0f + i * .9f))) * sc + 2; g.fillSmoothRoundRect(fx - 30 * sc + i * 14 * sc - 3, min(232 - bh, (int)(fy + 104 * sc - bh / 2)), 6, bh, 3, LOOKS[pet.look].pupil); }
     if (mood == HAPPY) for (int i = 0; i < 4; i++) { float q = fmodf(t / 1500.0f + i / 4.0f, 1); int x = fx + (i - 1.5f) * 60 * sc, y = fy - 40 * sc - q * 70 * sc, r = (int)((1 - q) * 5 * sc) + 1; uint32_t c = U(lerpC(C3(0xFFF4C2), C3(0), q)); g.fillRect(x - r, y, 2 * r + 1, 1, c); g.fillRect(x, y - r, 1, 2 * r + 1, c); } }
 } face;
 

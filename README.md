@@ -47,12 +47,22 @@ The page is `docs/index.html`; the Vercel project `desk-pet` deploys it from `ma
 ("remind me in 10 minutes to stretch"), its name and yours ("call you Bolt", "my name is Sam"),
 feeding, playing, how it feels, good night / wake up, coin and dice, and "play Doom".
 
-**Joystick:** press = stroke it, left = feed, right = play, up = how it feels, down = nap / wake.
+**Joystick:** press = stroke it, left = feed, right = games, up = how it feels, down = nap / wake.
 **BOOT button:** start Doom. In Doom, hold BOOT for 2 seconds to come back.
 
 Eleven moods show in its eyes: lids, pupil size and position, ^ ^ smiles, heart pupils, tears, a glowing
 purple half-lidded look when sleepy or angry, and closed eyes with Zs when asleep. It blinks and looks
 around, and its eyes move beside the chat bubbles when you talk. `tools/pet_moods.ps1` captures them all.
+
+**Games:** Snake, and Follow the eyes (Muffin looks in a sequence of directions; copy it with the stick).
+Open them with the joystick (right), or say "play a game" or "play snake". High scores are remembered.
+
+**Looks:** eight eye colours and four pupil shapes, from the phone page settings or by voice
+("make your eyes mint", "cat eyes").
+
+**Wi-Fi:** join Wi-Fi and share a rough location from the phone page settings. Muffin then keeps internet
+time, fetches the weather from Open-Meteo every 20 minutes, shows rain or snow behind its eyes, answers
+"what's the weather", and greets you with the forecast in the morning. It sleeps from 22:00 to 7:00.
 
 It gets hungry, bored and tired over time, dozes off after 5 minutes alone, and remembers its name,
 your name and its needs across restarts.

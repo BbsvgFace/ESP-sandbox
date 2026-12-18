@@ -5,19 +5,32 @@
 #include <time.h>
 
 enum Mood { NORMAL, HAPPY, CURIOUS, SLEEPY, ASLEEP, ANGRY, SCARED, LOVE, SAD, LISTENING, THINKING };
-enum Act { NOTHING, GO_SLEEP, WAKE_UP, RUN_DOOM };
+enum Act { NOTHING, GO_SLEEP, WAKE_UP, RUN_DOOM, OPEN_GAMES, PLAY_SNAKE, PLAY_SIMON };
 struct Reply { String text; Mood mood; Act act; };
+
+// Eye colours and pupil shapes, chosen from the phone ("@look mint", "@pupil cat") or by voice.
+struct LookDef { const char *name; uint32_t white, pupil; };
+static const LookDef LOOKS[] = {{"classic", 0xF6F2FF, 0x5B74F2}, {"mint", 0x2EE08A, 0x3A1FB8}, {"berry", 0xE0156B, 0xD7F21E}, {"ember", 0xE6E2DE, 0xE5281E},
+                                {"lilac", 0xC9A8FF, 0x3B1D6E}, {"sunny", 0xFFD23F, 0x7A3BFF}, {"ghost", 0xF6F2FF, 0x15151F}, {"ocean", 0x7FE7FF, 0x0B3D91}};
+struct PupilDef { const char *name; float w, h; };
+static const PupilDef PUPILS[] = {{"round", .5f, .45f}, {"cat", .16f, .64f}, {"acorn", .34f, .6f}, {"dot", .2f, .17f}};
+template <class T, size_t N> static int findName(const T (&a)[N], const String &n) { for (size_t i = 0; i < N; i++) if (n.equalsIgnoreCase(a[i].name)) return i; return -1; }
 
 struct Timer_ { uint32_t due; String what; bool on; };
 struct Pet {
   String name = "Pixel", owner;
   float food = 80, fun = 80, energy = 80;     // 0..100
   int32_t tzOffset = 0;                        // seconds east of UTC, sent by the phone
+  uint8_t look = 0, pupil = 0; int16_t bestSnake = 0, bestSimon = 0;
+  // weather, filled in by net.h when there is Wi-Fi
+  bool wx = false; float temp = 0, hi = 0, lo = 0; int wcode = 0, dcode = 0;
   Timer_ timers[4] = {};
   Preferences store;
   void load() { store.begin("pet"); name = store.getString("name", name); owner = store.getString("owner", ""); tzOffset = store.getInt("tz", 0);
-    food = store.getFloat("food", food); fun = store.getFloat("fun", fun); energy = store.getFloat("energy", energy); }
-  void save() { store.putString("name", name); store.putString("owner", owner); store.putInt("tz", tzOffset); store.putFloat("food", food); store.putFloat("fun", fun); store.putFloat("energy", energy); }
+    food = store.getFloat("food", food); fun = store.getFloat("fun", fun); energy = store.getFloat("energy", energy);
+    look = store.getUChar("look", 0) % (sizeof LOOKS / sizeof *LOOKS); pupil = store.getUChar("pupil", 0) % (sizeof PUPILS / sizeof *PUPILS); bestSnake = store.getShort("bsnake", 0); bestSimon = store.getShort("bsimon", 0); }
+  void save() { store.putString("name", name); store.putString("owner", owner); store.putInt("tz", tzOffset); store.putFloat("food", food); store.putFloat("fun", fun); store.putFloat("energy", energy);
+    store.putUChar("look", look); store.putUChar("pupil", pupil); store.putShort("bsnake", bestSnake); store.putShort("bsimon", bestSimon); }
   void add(float &v, float d) { v = constrain(v + d, 0.0f, 100.0f); }
   void live(float minutes, bool asleep) { add(food, -0.35f * minutes); add(fun, (asleep ? -0.1f : -0.5f) * minutes); add(energy, (asleep ? 2.5f : -0.25f) * minutes); }
   bool clockSet() { return time(nullptr) > 1700000000; }
@@ -59,6 +72,15 @@ static Reply feed() { if (pet.food > 95) return {"I'm stuffed! Not one more crum
 static Reply play() { if (pet.energy < 15) return {"Too tired to play... nap first?", SLEEPY, NOTHING}; pet.add(pet.fun, 25); pet.add(pet.energy, -6); static const char *const a[] = {"Wheee! Again, again!", "Catch me if you can! Oh wait, I have no legs.", "Best. Day. Ever!"}; return {pick(a), HAPPY, NOTHING}; }
 static Reply stroke() { pet.add(pet.fun, 8); static const char *const a[] = {"Aww, that tickles!", "Hehe, more please!", "You're my favourite human."}; return {pick(a), LOVE, NOTHING}; }
 
+// Open-Meteo / WMO weather codes in words
+static const char *wxWords(int c) {
+  if (c == 0) return "clear"; if (c <= 2) return "partly cloudy"; if (c == 3) return "cloudy"; if (c <= 48) return "foggy"; if (c <= 57) return "drizzly";
+  if (c <= 67) return "rainy"; if (c <= 77) return "snowy"; if (c <= 82) return "showery"; if (c <= 86) return "snowy"; return "stormy"; }
+static Reply weather() {
+  if (!pet.wx) return {"I can't see outside yet! Give me Wi-Fi and your location on the phone page.", CURIOUS, NOTHING};
+  char b[120]; snprintf(b, sizeof b, "It's %d degrees and %s. Today: %d to %d, %s.", (int)lroundf(pet.temp), wxWords(pet.wcode), (int)lroundf(pet.lo), (int)lroundf(pet.hi), wxWords(pet.dcode));
+  Mood m = pet.wcode >= 95 ? SCARED : pet.wcode >= 51 && pet.wcode <= 67 ? SAD : pet.wcode >= 71 && pet.wcode <= 86 ? HAPPY : pet.wcode <= 2 ? HAPPY : NORMAL; return {b, m, NOTHING}; }
+
 static Reply think(const String &raw) {
   const String t = words(raw); const String who = pet.owner.length() ? ", " + pet.owner : "";
   if (t.length() < 2) return {"Hm? I didn't catch that.", CURIOUS, NOTHING};
@@ -69,6 +91,16 @@ static Reply think(const String &raw) {
     for (auto &x : pet.timers) if (x.on && has(t, "how|left|much|long")) return {spanText((int32_t)(x.due - millis()) / 1000) + " to go!", NORMAL, NOTHING};
     return {"For how long? Try: set a timer for 5 minutes.", CURIOUS, NOTHING}; }
   if (has(t, "doom") && has(t, "play|open|start|launch|run")) return {"Rip and tear! Press RESET to get me back.", ANGRY, RUN_DOOM};
+  // games
+  if (has(t, "snake")) return {"Snake! Use the joystick. Go go go!", HAPPY, PLAY_SNAKE};
+  if (has(t, "follow the eyes|follow my eyes|simon|copy me|memory game")) return {"Watch my eyes, then copy them with the joystick!", CURIOUS, PLAY_SIMON};
+  if (has(t, "game|games|arcade")) return {"Game time! Pick one with the joystick.", HAPPY, OPEN_GAMES};
+  // looks: "make your eyes mint", "cat eyes"
+  if (has(t, "eyes|eye|look|colour|color|pupils")) {
+    for (auto &d : PUPILS) if (has(t, d.name)) { pet.pupil = &d - PUPILS; pet.save(); return {String("Ooh, ") + d.name + " pupils! How do I look?", LOVE, NOTHING}; }
+    for (auto &d : LOOKS) if (has(t, d.name)) { pet.look = &d - LOOKS; pet.save(); return {String("New eyes: ") + d.name + "! Do you like them?", LOVE, NOTHING}; }
+    if (has(t, "change|new|different|another|switch")) { pet.look = (pet.look + 1) % (sizeof LOOKS / sizeof *LOOKS); pet.save(); return {String("How about ") + LOOKS[pet.look].name + "?", CURIOUS, NOTHING}; } }
+  if (has(t, "weather|temperature|forecast|outside|raining|rain|snowing|umbrella|sunny")) return weather();
   // names
   if (has(t, "your name is|call you|rename you")) { String n = cap(firstWords(after(t, has(t, "call you") ? "you" : has(t, "rename you") ? "you" : "is"), 1)); if (n == "To") n = cap(firstWords(after(t, "to"), 1)); if (n.length() && n.length() < 13) { pet.name = n; pet.save(); return {"I'm " + n + " now? I love it!", LOVE, NOTHING}; } }
   if (has(t, "my name is|call me")) { String n = cap(firstWords(after(t, has(t, "my name is") ? "my name is" : "call me"), 1)); if (n.length() && n.length() < 16) { pet.owner = n; pet.save(); return {"Nice to meet you, " + n + "!", HAPPY, NOTHING}; } }
@@ -97,7 +129,7 @@ static Reply think(const String &raw) {
   if (has(t, "thanks|thank you")) return {"Any time" + who + "!", HAPPY, NOTHING};
   if (has(t, "hello|hi|hey|yo|hiya|good afternoon|good evening")) return {"Hi" + who + "! What are we doing today?", HAPPY, NOTHING};
   if (has(t, "bye|goodbye|see you|later")) return {"Bye" + who + "! I'll guard the desk.", SAD, NOTHING};
-  if (has(t, "help|what can you do|commands")) return {"Ask me for a joke, the time, a timer or a reminder. Feed me, play with me, or say: play Doom!", HAPPY, NOTHING};
+  if (has(t, "help|what can you do|commands")) return {"Ask for a joke, the time, the weather, a timer. Say: play snake, change your eyes to mint, or play Doom!", HAPPY, NOTHING};
   if (has(t, "yes|yeah|yep|sure|ok|okay")) return {"Great! Tell me more.", HAPPY, NOTHING};
   if (has(t, "no|nope|nah")) return {"Fair enough.", NORMAL, NOTHING};
   if (raw.indexOf('?') >= 0 || has(t, "what|why|how|who|where|when|can|is|are|do|does")) { static const char *const a[] = {"Ooh, tricky. That's too big for my tiny brain!", "I wish I knew! I'm a very small computer.", "Hmm, no idea. Ask me for a joke instead?"}; return {pick(a), THINKING, NOTHING}; }
@@ -110,8 +142,10 @@ static void brainSelfTest() {
     {"Hello there!", HAPPY, "Hi"}, {"Set a timer for 5 minutes", HAPPY, "5 minutes"}, {"remind me in ten minutes to call my mom", HAPPY, "call your mom in 10 minutes"},
     {"remind me to feed the cat in 2 hours", HAPPY, "feed the cat in 2.0 hours"}, {"how long is left on the timer", NORMAL, "to go"}, {"cancel timers", NORMAL, "cancelled"}, {"set a timer", CURIOUS, "how long"},
     {"My name is sam", HAPPY, "Sam"}, {"what's my name?", HAPPY, "Sam"}, {"I'll call you Bolt", LOVE, "Bolt"}, {"what is your name", HAPPY, "Bolt"}, {"good night", SLEEPY, "night"}, {"play doom", ANGRY, "RESET"},
-    {"I love doom", CURIOUS, ""}, {"you're so cute", LOVE, "love"}, {"I'm sad today", SAD, "here"}, {"tell me a joke", HAPPY, ""}, {"what is the capital of France?", THINKING, ""}, {"", CURIOUS, "catch"}, {"!!!", CURIOUS, "catch"}};
-  String n = pet.name, o = pet.owner; float f = pet.food, u = pet.fun, e = pet.energy; Timer_ keep[4]; for (int i = 0; i < 4; i++) { keep[i] = pet.timers[i]; pet.timers[i].on = false; }
+    {"I love doom", CURIOUS, ""}, {"let's play snake", HAPPY, "Snake"}, {"play a game", HAPPY, "Game"}, {"follow the eyes", CURIOUS, "Watch"},
+    {"make your eyes mint", LOVE, "mint"}, {"give me cat eyes", LOVE, "cat"}, {"change your eye colour to classic", LOVE, "classic"}, {"what's the weather like", CURIOUS, "Wi-Fi"}, {"you're so cute", LOVE, "love"}, {"I'm sad today", SAD, "here"}, {"tell me a joke", HAPPY, ""}, {"what is the capital of France?", THINKING, ""}, {"", CURIOUS, "catch"}, {"!!!", CURIOUS, "catch"}};
+  String n = pet.name, o = pet.owner; float f = pet.food, u = pet.fun, e = pet.energy; uint8_t lk = pet.look, pp = pet.pupil; bool wx = pet.wx; pet.wx = false;
+  Timer_ keep[4]; for (int i = 0; i < 4; i++) { keep[i] = pet.timers[i]; pet.timers[i].on = false; }
   int bad = 0; for (auto &x : c) { Reply r = think(x.in); if (r.mood != x.m || r.text.indexOf(x.contains) < 0) { bad++; Serial.printf("FAIL '%s' -> mood %d '%s'\n", x.in, r.mood, r.text.c_str()); } }
-  for (int i = 0; i < 4; i++) pet.timers[i] = keep[i]; pet.name = n; pet.owner = o; pet.food = f; pet.fun = u; pet.energy = e; pet.save();
+  for (int i = 0; i < 4; i++) pet.timers[i] = keep[i]; pet.name = n; pet.owner = o; pet.food = f; pet.fun = u; pet.energy = e; pet.look = lk; pet.pupil = pp; pet.wx = wx; pet.save();
   Serial.printf("SELFTEST %s: %d of %d failed\n", bad ? "FAILED" : "PASSED", bad, (int)(sizeof c / sizeof *c)); }
