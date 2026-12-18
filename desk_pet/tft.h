@@ -33,3 +33,10 @@ static void tftBegin() {
 static void tftPush(const uint8_t *buf) {
   static uint32_t frames; digitalWrite(TFT_DC, 0); digitalWrite(TFT_CS, 0); SPI.write(0x2C); digitalWrite(TFT_DC, 1); SPI.writeBytes(buf, 320 * 240 * 2); digitalWrite(TFT_CS, 1);
   if (++frames % 64 == 0) { uint8_t p = tftPower(); if (p != 0x9C) { Serial.printf("TFT lost: power=%02X\n", p); tftInit(); } } } // a loose jumper can reset the panel
+
+// Sends frames from the other CPU core, so drawing the next frame overlaps with sending this one.
+static uint8_t *front_; static SemaphoreHandle_t ready_, free_;
+static void tftTask(void *) { for (;;) { xSemaphoreTake(ready_, portMAX_DELAY); tftPush(front_); xSemaphoreGive(free_); } }
+static void tftPushAsync(const uint8_t *buf) {
+  if (!front_) { front_ = (uint8_t *)ps_malloc(320 * 240 * 2); ready_ = xSemaphoreCreateBinary(); free_ = xSemaphoreCreateBinary(); xSemaphoreGive(free_); xTaskCreatePinnedToCore(tftTask, "tft", 4096, NULL, 2, NULL, 0); }
+  xSemaphoreTake(free_, portMAX_DELAY); memcpy(front_, buf, 320 * 240 * 2); xSemaphoreGive(ready_); }

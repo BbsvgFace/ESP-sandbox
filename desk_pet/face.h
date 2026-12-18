@@ -1,5 +1,5 @@
-// The pet: a pixel-art shiba with moods, plus the chat bubbles, drawn into one 320x240 sprite.
-// Style inspired by SukunDev/ESP32-Pet-Robot and classic pixel shibas; all art here is original.
+// The pet's face: the whole screen is the face, two big flat eyes on black, plus the chat bubbles.
+// Look inspired by Lil Guy (lilguy.net, "cat-starboy" eyes) and SukunDev/ESP32-Pet-Robot; the drawing code and shapes here are original.
 #pragma once
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
@@ -7,108 +7,109 @@
 
 static LGFX_Sprite g; // the whole screen; tft.h sends it to the display
 
-// 20x20 sprite facing left, chibi proportions. K outline, O fur, D fur shade, C cream. Ears, tail and legs are drawn separately.
-static const char *const BODY[] = {
-  "", "", "", "",
-  "KOOOOOOOOOOK........", "KOOOOOOOOOOOK.......", "KOOOOOOOOOOOK.......", "KOOOOOOOOOOOK.......",
-  "KCCCCOOOOOOOK.......", "KCCCCCCOOOOOKKKOOK..", ".KCCCCCCOOOOOOOOOK..", ".KCCCCCOOOOOOOOOOK..",
-  ".KCCCCOOOOOOOOOOOK..", ".KOCCOOOODDDDOOOOK..", ".KOOOOOOOOOOOOOOOK..", ".KOOKKOOKKKKOOKOOK.."};
-static const char *const EARS_UP[] = {"..KK.....KK.", ".KDK....KDK.", ".KDOK..KODK.", ".KDOOKKOODK."};
-static const char *const EARS_PERK[] = {"..K......K..", ".KDK....KDK.", ".KDK....KDK.", ".KDOK..KODK.", ".KDOOKKOODK."}; // one row taller
-static const char *const EARS_DOWN[] = {"", "", ".KK......KK.", "KDDKKKKKKDDK"};
-static const char *const EARS_BACK[] = {"", "...KK...KK..", "..KDDK.KDDKK", ".KOOOKKOOOK."};
-static const char *const LEGS_A[] = {".KOOKKOOK..KOOKOOK..", ".KDOKKDOK..KDOKDOK..", ".KKKKKKKK..KKKKKKK.."};
-static const char *const LEGS_B[] = {"KOOK..KOOKKOOK.KOOK.", "KDOK..KDOKKDOK.KDOK.", "KKKK..KKKKKKKK.KKKK."};
-static const char *const TAIL_UP[] = {"..KK.", ".KCCK", "KCCCK", "KOCK.", "KOOK."};        // at x=14, y=4
-static const char *const TAIL_WAG[] = {"...KK.", "..KCCK", ".KCCCK", "KOCCK.", "KOOK.."}; // leaning, at x=14, y=4
-static const char *const TAIL_DOWN[] = {"KOOOK", "...KCK", "...KCK", "....K"};             // drooping, at x=14, y=9
+struct Col { float r, g, b; };
+static Col C3(uint32_t c) { return {(float)((c >> 16) & 255), (float)((c >> 8) & 255), (float)(c & 255)}; }
+static Col lerpC(Col a, Col b, float k) { return {a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k}; }
+static uint32_t U(Col c) { return lgfx::color888(c.r, c.g, c.b); }
+static inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+static uint16_t *fb; // the sprite's pixels: RGB565, high byte first
+static inline void blendPx(int x, int y, const Col &c, float a) {
+  if (a <= .004f) return; uint16_t &p = fb[y * 320 + x]; float r = c.r, gg = c.g, b = c.b;
+  if (a < .996f) { uint16_t v = __builtin_bswap16(p); r = (v >> 11) * 8.226f; gg = ((v >> 5) & 63) * 4.048f; b = (v & 31) * 8.226f; r += (c.r - r) * a; gg += (c.g - gg) * a; b += (c.b - b) * a; }
+  p = __builtin_bswap16((((int)r >> 3) << 11) | (((int)gg >> 2) << 5) | ((int)b >> 3)); }
 
-static uint32_t PAL(char c) { switch (c) { case 'K': return 0x7A1F1F; case 'O': return 0xFF8C00; case 'D': return 0xF2641A; case 'C': return 0xFFDDB0; case 'E': return 0x1A0A00;
-  case 'M': return 0x5A0E00; case 'P': return 0xFF8FA0; case 'W': return 0xFFFFFF; case 'R': return 0xE8505B; case 'B': return 0x6EC8FF; default: return 0; } }
-static uint32_t mix(uint32_t a, uint32_t b, float k) { auto ch = [&](int s) { int p = (a >> s) & 255, q = (b >> s) & 255; return (int)(p + (q - p) * k); }; return lgfx::color888(ch(16), ch(8), ch(0)); }
+// One eye: a flat, slightly leaning oval. Lids cut straight lines across it (tilt lowers the inner end), smile cuts it
+// from below into an arc. The pupil is an oval too (round by default, tiny when scared). All in the eye's own rotated frame.
+struct Eye { float cx, cy, rx, ry, rot, lidT, tilt, lidB, smile, px, py, pw, ph, glow; Col white, pupil; };
+static Eye lerpE(const Eye &a, const Eye &b, float k) { Eye e = a; float *p = &e.cx; const float *q = &b.cx; for (int i = 0; i < 14; i++) p[i] += (q[i] - p[i]) * k; e.white = lerpC(a.white, b.white, k); e.pupil = lerpC(a.pupil, b.pupil, k); return e; }
+static void drawEye(const Eye &e, bool innerIsRight, bool heart) {
+  const float R = max(e.rx, e.ry), pad = 3 + (e.glow > .02f ? R * .35f : 0), rmin = min(e.rx, e.ry), cs = cosf(e.rot), sn = sinf(e.rot), tilt = innerIsRight ? e.tilt : -e.tilt;
+  const int x0 = max(0, (int)(e.cx - R - pad)), x1 = min(319, (int)(e.cx + R + pad)), y0 = max(0, (int)(e.cy - R - pad)), y1 = min(239, (int)(e.cy + R + pad));
+  const float topY = -e.ry + e.lidT * 2 * e.ry, botY = e.ry - e.lidB * 2 * e.ry, scy = e.ry * (2.3f - 1.65f * e.smile), srx = e.rx * 1.35f, sry = e.ry * 1.2f;
+  const float pcx = e.px * e.rx * .42f, pcy = e.py * e.ry * .42f, prx = max(.01f, e.pw * e.rx), pry = max(.01f, e.ph * e.ry), pmin = min(prx, pry); const Col black = {0, 0, 0};
+  // no divisions in the loop: the ESP32-S3 has no fast hardware divide
+  const float irx2 = 1 / (e.rx * e.rx), iry2 = 1 / (e.ry * e.ry), iprx2 = 1 / (prx * prx), ipry2 = 1 / (pry * pry), isrx2 = 1 / (srx * srx), isry2 = 1 / (sry * sry), hr = rmin * .5f, hp = pmin * .5f, hs = min(srx, sry) * .5f, ipry = 1.15f / pry;
+  const float span = R * 1.36f + 2;
+  for (int y = y0; y <= y1; y++) {
+    const float dy = y + .5f - e.cy, h2 = span * span - dy * dy; if (h2 <= 0) continue; const float hw = sqrtf(h2);
+    const int xa = max(x0, (int)(e.cx - hw)), xb = min(x1, (int)(e.cx + hw)); const float dx0 = xa + .5f - e.cx;
+    float lx = dx0 * cs + dy * sn, ly = -dx0 * sn + dy * cs;
+    for (int x = xa; x <= xb; x++, lx += cs, ly -= sn) {
+      const float en = lx * lx * irx2 + ly * ly * iry2;
+      if (en > 1.8f) continue;
+      if (e.glow > .02f && en > .9f) blendPx(x, y, e.white, e.glow * .3f * clamp01(1 - (en - 1) * 1.7f));  // soft glow
+      if (en < 1.12f) blendPx(x, y, black, clamp01((1.12f - en) * hr));                                  // thin gap where the eyes touch
+      float a = clamp01((1 - en) * hr + .5f); if (a <= 0) continue;
+      a *= clamp01(ly - (topY + tilt * lx) + .5f) * clamp01(botY - ly + .5f);
+      if (e.smile > .01f) { float sy = ly - scy; a *= 1 - clamp01((1 - lx * lx * isrx2 - sy * sy * isry2) * hs + .5f); }
+      if (a <= .004f) continue;
+      Col c = e.white;
+      if (e.pw > .03f) { const float qx = lx - pcx, qy = ly - pcy; float pc;
+        if (heart) { float hx = qx * ipry, hy = -qy * ipry + .3f, t = hx * hx + hy * hy - 1; pc = t * t * t - hx * hx * hy * hy * hy <= 0 ? 1 : 0; }
+        else pc = clamp01((1 - qx * qx * iprx2 - qy * qy * ipry2) * hp + .5f);
+        if (pc > 0) c = lerpC(c, e.pupil, pc); }
+      blendPx(x, y, c, a); } } }
+
+static const uint32_t STAR_WHITE = 0xF6F2FF, STAR_BLUE = 0x5B74F2, GLOW_PURPLE = 0xB48CFF, GLOW_DOT = 0xFFF4C2;
 
 static struct Face {
-  Mood mood = NORMAL; bool chat = false, talking = false;
-  float s = 1, x = 160, tx = 160, hopT = 0, night = 0; int dir = -1; uint32_t nextWalk = 3000, nextBlink = 2000, blinkAt = 0, stepAt = 0; int step = 0, gaze = 0; uint32_t gazeAt = 0;
-  int S, ox, oy; bool flip;
-  void dot(int px, int py, char c) { if (c == '.' || !c) return; int X = flip ? 19 - px : px; g.fillRect(ox + X * S, oy + py * S, S, S, PAL(c)); }
-  void rows(const char *const *r, int n, int x0, int y0) { for (int j = 0; j < n; j++) for (int i = 0; r[j][i]; i++) dot(x0 + i, y0 + j, r[j][i]); }
-  void icon(const char *const *r, int n, int X, int Y, int u, uint32_t c) { for (int j = 0; j < n; j++) for (int i = 0; r[j][i]; i++) if (r[j][i] != '.') g.fillRect(X + i * u, Y + j * u, u, u, c); }
-
-  // the face. Head spans columns 1-11, eyes sit on rows 6-7, muzzle and mouth on rows 8-10.
-  void eyes(uint32_t t) {
-    bool blink = mood != ASLEEP && mood != LOVE && t - blinkAt < 140; int e = gaze;
-    if (mood == ASLEEP || blink) { for (int c : {2, 3, 4}) dot(c, 7, 'K'); for (int c : {7, 8, 9}) dot(c, 7, 'K'); return; }
+  Mood mood = NORMAL; bool chat = false, talking = false; float s = 1, night = 0;
+  Eye L, R; bool started = false; uint32_t nextBlink = 2000, blinkAt = 0, gazeAt = 0; float gx = 0, gy = 0;
+  // where each mood puts the eyes, before the face is moved and scaled
+  void target(Eye &l, Eye &r, uint32_t t) {
+    // Lil Guy "starboy": white eyes, big round periwinkle pupils
+    Eye b = {0, 0, 60, 74, 0, 0, 0, 0, 0, gx, gy, .42f, .34f, 0, C3(STAR_WHITE), C3(STAR_BLUE)}; l = b; r = b;
+    l.rot = .1f; r.rot = -.08f; r.rx *= 1.05f; r.ry *= 1.05f; r.cy = -3;                 // leaning, one a bit bigger, like a hand-drawn face
+    auto both = [&](auto f) { f(l); f(r); };
     switch (mood) {
-      case HAPPY: for (int c : {0, 5}) { dot(2 + c, 7, 'E'); dot(3 + c, 6, 'E'); dot(4 + c, 6, 'E'); dot(5 + c, 7, 'E'); } break;
-      case LOVE: for (int c : {0, 5}) { dot(2 + c, 6, 'P'); dot(4 + c, 6, 'P'); dot(2 + c, 7, 'P'); dot(3 + c, 7, 'P'); dot(4 + c, 7, 'P'); dot(3 + c, 8, 'P'); } break;
-      case SLEEPY: for (int c : {0, 5}) { dot(3 + c, 7, 'E'); dot(4 + c, 7, 'E'); dot(2 + c, 6, 'D'); dot(3 + c, 6, 'D'); dot(4 + c, 6, 'D'); } break;
-      case ANGRY: for (int c : {0, 5}) { dot(3 + c, 7, 'E'); dot(4 + c, 7, 'E'); } dot(2, 5, 'K'); dot(3, 5, 'K'); dot(4, 6, 'K'); dot(9, 5, 'K'); dot(8, 5, 'K'); dot(7, 6, 'K'); break; // brows slope down to the middle
-      case SCARED: for (int c : {0, 5}) { dot(2 + c, 6, 'W'); dot(3 + c, 6, 'W'); dot(4 + c, 6, 'W'); dot(2 + c, 7, 'W'); dot(4 + c, 7, 'W'); dot(3 + c, 7, 'E'); } break;
-      case SAD: for (int c : {0, 5}) { dot(3 + c, 6, 'E'); dot(4 + c, 6, 'E'); dot(3 + c, 7, 'E'); dot(4 + c, 7, 'E'); dot(4 + c, 6, 'W'); } dot(2, 5, 'K'); dot(10, 5, 'K'); break;      // brows slope up to the middle
-      case THINKING: for (int c : {0, 5}) { dot(4 + c, 6, 'E'); dot(3 + c, 6, 'E'); dot(3 + c, 7, 'O'); } break;                                                   // looking up
-      case LISTENING: for (int c : {0, 5}) { dot(3 + c, 6, 'E'); dot(4 + c, 6, 'E'); dot(3 + c, 7, 'E'); dot(4 + c, 7, 'E'); dot(3 + c, 6, 'W'); } break;
-      default: for (int c : {0, 5}) { dot(3 + c + e, 6, 'E'); dot(4 + c + e, 6, 'E'); dot(3 + c + e, 7, 'E'); dot(4 + c + e, 7, 'E'); dot(4 + c + e, 6, 'W'); } } }
-  void mouth(uint32_t t) {
-    dot(1, 8, 'E');                                            // nose
-    bool open = talking && (t / 110) % 2;
-    if (open || mood == HAPPY || (mood == LISTENING)) { dot(2, 9, 'M'); dot(3, 9, 'M'); dot(4, 9, 'M'); dot(2, 10, 'M'); dot(3, 10, 'R'); dot(4, 10, 'M'); return; }
-    switch (mood) {
-      case SCARED: dot(2, 10, 'M'); dot(3, 9, 'M'); dot(4, 10, 'M'); dot(5, 9, 'M'); break;            // wobbly
-      case ANGRY: dot(2, 10, 'M'); dot(3, 9, 'W'); dot(4, 9, 'W'); dot(5, 10, 'M'); break;            // teeth
-      case SAD: case SLEEPY: dot(2, 10, 'M'); dot(3, 9, 'M'); dot(4, 9, 'M'); dot(5, 10, 'M'); break;   // frown
-      case CURIOUS: case THINKING: dot(3, 9, 'M'); break;                                              // small o
-      case ASLEEP: dot(3, 9, 'M'); break;
-      default: dot(2, 9, 'M'); dot(3, 10, 'M'); dot(4, 10, 'M'); dot(5, 9, 'M'); }                      // smile
-    if (mood == LOVE || mood == HAPPY || mood == NORMAL) { dot(6, 8, 'P'); dot(11, 8, 'P'); } }          // blush
-
-  uint32_t background() { float k = night; return mix(0xEFE264, 0x1C2340, k); }
+      case HAPPY: both([](Eye &e) { e.smile = 1; e.pw = 0; e.ry *= .92f; }); break;
+      case CURIOUS: l.rx *= .86f; l.ry *= .86f; r.rx *= 1.12f; r.ry *= 1.12f; both([&](Eye &e) { e.px = gx >= 0 ? .85f : -.85f; e.pw = .5f; e.ph = .41f; }); break;
+      case SLEEPY: both([](Eye &e) { e.lidT = .52f; e.tilt = .04f; e.pw = .1f; e.ph = .1f; e.py = .35f; e.glow = .55f; e.white = C3(GLOW_PURPLE); e.pupil = C3(GLOW_DOT); }); break;
+      case ASLEEP: both([](Eye &e) { e.lidT = 1; e.pw = 0; e.white = C3(GLOW_PURPLE); }); break;
+      case ANGRY: both([](Eye &e) { e.lidT = .42f; e.tilt = .34f; e.pw = .1f; e.ph = .08f; e.px = 0; e.py = .25f; e.glow = 1; e.white = C3(GLOW_PURPLE); e.pupil = C3(GLOW_DOT); }); break;
+      case SCARED: both([](Eye &e) { e.rx *= .9f; e.ry *= 1.12f; e.pw = .16f; e.ph = .13f; e.px = random(-10, 11) / 40.0f; e.py = 0; }); break;
+      case LOVE: both([&](Eye &e) { e.pw = e.ph = .6f + .05f * sinf(t / 110.0f); e.px = 0; e.py = .05f; e.pupil = C3(0xFF4F9A); }); break;
+      case SAD: both([](Eye &e) { e.lidT = .3f; e.tilt = -.3f; e.py = .6f; e.px = 0; e.pw = .42f; e.ph = .34f; }); break;
+      case LISTENING: both([](Eye &e) { e.rx *= 1.05f; e.ry *= 1.08f; e.pw = .48f; e.ph = .39f; e.px = 0; e.py = -.15f; }); break;
+      case THINKING: both([](Eye &e) { e.px = .55f; e.py = -.65f; e.lidT = .1f; e.pw = .36f; e.ph = .29f; }); r.lidT = .22f; break;
+      default: break; }
+    if (talking && mood != ASLEEP) { float k = 1 + .07f * sinf(t / 65.0f); l.ry *= k; r.ry *= k; }
+  }
   void draw() {
-    uint32_t t = millis(); const bool lying = mood == ASLEEP;
-    night += ((lying ? 1.f : 0.f) - night) * .06f; g.fillScreen(background());
-    s += ((chat ? .42f : 1) - s) * .22f; S = s > .9f ? 8 : s < .5f ? 4 : 6;                     // whole pixels keep it crisp
-    // where to be: beside the bubbles when chatting, wandering when idle
-    if (chat) { tx = 58; } else if (!lying && (mood == NORMAL || mood == CURIOUS) && t > nextWalk) { tx = random(10 * S + 8, 312 - 10 * S); nextWalk = t + random(5000, 11000); }
-    float dx = tx - x; bool walking = fabsf(dx) > 3 && !lying; if (walking) { x += constrain(dx, -2.2f, 2.2f) * (chat ? 3 : 1); dir = dx < 0 ? -1 : 1; if (t - stepAt > 140) { stepAt = t; step ^= 1; } } else step = 0;
-    if (chat) dir = 1;                                                                            // face the bubbles
-    if (t > nextBlink) { blinkAt = t; nextBlink = t + random(2000, 5000); }
-    if (t > gazeAt) { gaze = mood == CURIOUS ? (random(2) ? -1 : 1) : random(3) - 1; gazeAt = t + random(900, 2600); if (mood != NORMAL && mood != CURIOUS) gaze = 0; }
-    flip = dir > 0;
-    int ground = chat ? 214 : 206, bounce = 0;
-    if (mood == HAPPY && !walking) bounce = -(int)(fabsf(sinf(t / 140.0f)) * S * 2);
-    if (walking) bounce = -(step * S / 2);
-    int shake = (mood == SCARED) ? random(-1, 2) * (S / 3 + 1) : (mood == ANGRY && (t / 60) % 2) ? S / 2 : 0;
-    ox = (int)x - 10 * S + shake; oy = ground - 19 * S + bounce + (lying ? 4 * S : 0);
-    g.fillEllipse((int)x, ground + 2, 9 * S, S + 2, mix(background(), 0x000000, .16f));              // shadow
-    // ears
-    if (lying || mood == SAD) rows(EARS_DOWN, 4, 0, 0); else if (mood == SCARED || mood == ANGRY) rows(EARS_BACK, 4, 0, 0);
-    else if (mood == LISTENING || mood == CURIOUS || (mood == THINKING && (t / 400) % 2)) rows(EARS_PERK, 5, 0, -1); else rows(EARS_UP, 4, 0, 0);
-    rows(BODY, lying ? 15 : 16, 0, 0);
-    if (lying) { for (int i = 1; i < 18; i++) dot(i, 15, 'K'); for (int i = 1; i < 6; i++) dot(i, 14, i == 1 || i == 5 ? 'K' : 'C'); } // curled up, paws tucked
-    else rows(step ? LEGS_B : LEGS_A, 3, 0, 16);
-    // tail
-    bool wag = mood == HAPPY || mood == LOVE || mood == LISTENING || walking || (talking && mood != SAD);
-    if (mood == SAD || mood == SCARED || lying) rows(TAIL_DOWN, 4, 14, 9);
-    else if (wag && (t / (mood == HAPPY ? 90 : 180)) % 2) rows(TAIL_WAG, 5, 14, 4); else rows(TAIL_UP, 5, 14, 4);
-    eyes(t); mouth(t);
-    extras(t); }
+    uint32_t t = millis(); fb = (uint16_t *)g.getBuffer(); g.fillScreen(0); night += ((mood == ASLEEP ? 1.f : 0.f) - night) * .06f;
+    s += ((chat ? .42f : 1) - s) * .22f;
+    // eyes wander, blink, and look at the bubbles while chatting
+    if (t > gazeAt) { gx = random(-100, 101) / 110.0f; gy = random(-100, 101) / 160.0f; gazeAt = t + random(900, 3200); }
+    if (chat) { gx = .7f; gy = 0; }
+    if (t > nextBlink) { blinkAt = t; nextBlink = t + random(2200, 5500); }
+    Eye l, r; target(l, r, t);
+    if (mood != ASLEEP && t - blinkAt < 150) { float k = 1 - fabsf((t - blinkAt) / 75.0f - 1); l.lidT = max(l.lidT, k); r.lidT = max(r.lidT, k); }
+    // place the face
+    float fx = chat ? 52 : 160 + 9 * sinf(t / 2300.0f), fy = chat ? 112 : 116 + 5 * sinf(t / 1700.0f), sc = s;
+    if (mood == HAPPY) fy -= fabsf(sinf(t / 160.0f)) * 10 * sc;
+    if (mood == ANGRY && (t / 60) % 2) fx += 3;
+    if (mood == SCARED) { fx += random(-2, 3); fy += random(-2, 3); }
+    for (Eye *e : {&l, &r}) { e->cx = fx + (e == &l ? -54 : 54) * sc; e->cy = fy + e->cy * sc; e->rx *= sc; e->ry *= sc; }
+    if (!started) { L = l; R = r; started = true; }
+    float k = mood == SCARED ? .5f : .28f; L = lerpE(L, l, k); R = lerpE(R, r, k);
+    if (mood == ASLEEP) for (Eye *e : {&L, &R}) {                                          // closed: soft smiling lines
+      float w = max(3.0f, e->rx * .12f); g.fillEllipseArc(e->cx, e->cy - e->ry * .15f, e->rx * .62f, e->rx * .62f - w, e->ry * .32f, e->ry * .32f - w, 25, 155, U(lerpC(C3(GLOW_PURPLE), C3(0), .2f))); }
+    else { drawEye(L, true, mood == LOVE); drawEye(R, false, mood == LOVE); }
+    extras(t, fx, fy, sc); }
 
-  // little effects around the dog, in screen pixels
-  void extras(uint32_t t) {
-    int hx = flip ? ox + 13 * S : ox + 6 * S, u = max(2, S / 2), top = max(oy - 2 * S, 18 * u);
-    int fx = constrain(flip ? ox + 20 * S + u : ox - 6 * u, 2, 312 - 5 * u), fy = max(oy + S, 2);   // just in front of the face                 // above the head
-    static const char *const HEART[] = {".X.X.", "XXXXX", "XXXXX", ".XXX.", "..X.."};
-    static const char *const QMARK[] = {".XXX.", "X...X", "...X.", "..X..", ".....", "..X.."};
-    static const char *const DROP[] = {"..X..", ".XXX.", "XXXXX", ".XXX."};
-    static const char *const ANGER[] = {"X.X", ".X.", "X.X"};
-    if (mood == LOVE) for (int i = 0; i < 3; i++) { float q = fmodf(t / 1800.0f + i / 3.0f, 1); icon(HEART, 5, hx - 3 * u + (i - 1) * 7 * u + sinf(q * 9) * u, top - q * 14 * u, u, mix(0xFF5A8C, background(), q * q)); }
-    if (mood == CURIOUS || mood == THINKING) icon(QMARK, 6, fx, fy - ((t / 300) % 2) * u, u, 0x7A1F1F);
-    if (mood == SCARED) icon(DROP, 4, flip ? ox + 7 * S : ox + 12 * S, oy + 3 * S + (t / 60) % (3 * S), u, 0x6EC8FF);
-    if (mood == SAD) icon(DROP, 4, flip ? ox + 15 * S : ox + 3 * S, oy + 8 * S + (t / 40) % (6 * S), u, 0x6EC8FF);           // tear
-    if (mood == ANGRY) icon(ANGER, 3, hx + 5 * u, top - 4 * u, u + 1, 0xD62B2B);
-    if (mood == ASLEEP) { g.setFont(&fonts::FreeSansBold12pt7b); for (int i = 0; i < 3; i++) { float q = fmodf(t / 2600.0f + i / 3.0f, 1); g.setTextSize(.6f + q * .8f); g.setTextColor(mix(0xC9D3FF, background(), q * q)); g.setCursor(hx + (2 + 9 * q) * u * (flip ? 1 : -1), top + 4 * S - q * 18 * u); g.print("z"); } g.setTextSize(1); }
-    if (mood == LISTENING) for (int i = 0; i < 5; i++) { int bh = (2 + 6 * fabsf(sinf(t / 130.0f + i * .9f))) * u; g.fillRect(constrain(flip ? ox + 20 * S + u : ox - 15 * u, 2, 300 - 15 * u) + i * 3 * u, fy + 3 * u - bh / 2, 2 * u, bh, 0x2C6BFF); }
-    if (mood == HAPPY && !chat) for (int i = 0; i < 2; i++) { float q = fmodf(t / 1500.0f + i / 2.0f, 1); g.fillCircle(hx + (i ? 9 : -9) * u, top - q * 10 * u, u, mix(0xFFFFFF, background(), q)); } }
+  void heart(int x, int y, int d, uint32_t c) { int q = d / 4; g.fillSmoothCircle(x - q, y - q / 2, q + 1, c); g.fillSmoothCircle(x + q, y - q / 2, q + 1, c); g.fillTriangle(x - d / 2 + 1, y, x + d / 2 - 1, y, x, y + d / 2, c); }
+  void drop(int x, int y, int r, uint32_t c) { g.fillSmoothCircle(x, y, r, c); g.fillTriangle(x - r + 1, y - 1, x + r - 1, y - 1, x, y - r * 2, c); }
+  void extras(uint32_t t, float fx, float fy, float sc) {
+    const int top = fy - 92 * sc, u = max(2, (int)(6 * sc));
+    if (mood == LOVE) for (int i = 0; i < 3; i++) { float q = fmodf(t / 1900.0f + i / 3.0f, 1); heart(fx + (i - 1) * 70 * sc + sinf(q * 9) * 6 * sc, fy + 60 * sc - q * 150 * sc, (int)(18 * sc) + 4, U(lerpC(C3(0xFF4F9A), C3(0), q * q))); }
+    if (mood == SAD) { float q = fmodf(t / 1400.0f, 1); drop(fx - 95 * sc, fy + 20 * sc + q * 60 * sc, max(3, (int)(7 * sc)), U(lerpC(C3(0x6FB8FF), C3(0), q * q))); }
+    if (mood == SCARED) drop(fx + 112 * sc, fy - 70 * sc + (int)((t / 50) % (uint32_t)(20 * sc + 1)), max(3, (int)(6 * sc)), 0x6FB8FFu);
+    if (mood == ANGRY) { int x = fx + 100 * sc, y = top + 6; uint32_t c = GLOW_PURPLE; for (int i = -1; i <= 1; i += 2) { g.fillRect(x + i * u - u / 2, y - 2 * u, u, 4 * u, c); g.fillRect(x - 2 * u, y + i * u - u / 2, 4 * u, u, c); } }
+    if (mood == CURIOUS) { g.setFont(&fonts::FreeSansBold18pt7b); g.setTextSize(sc * 1.2f + .3f); g.setTextColor(0xC9C2F2u); g.setCursor(fx + 96 * sc, max(4, top - (int)((t / 350) % 2) * u)); g.print("?"); g.setTextSize(1); }
+    if (mood == THINKING) for (int i = 0; i < 3; i++) g.fillSmoothCircle(fx + 80 * sc + i * 16 * sc, max(8, top + 4), (t / 300) % 4 > (uint32_t)i ? 3 + 2 * sc : 2, 0xC9C2F2u);
+    if (mood == ASLEEP) { g.setFont(&fonts::FreeSansBold12pt7b); for (int i = 0; i < 3; i++) { float q = fmodf(t / 2600.0f + i / 3.0f, 1); g.setTextSize((.6f + q * .9f) * (.5f + sc / 2)); g.setTextColor(U(lerpC(C3(0xC9C2F2), C3(0), q * q))); g.setCursor(fx + (70 + 50 * q) * sc, fy - (10 + 90 * q) * sc); g.print("z"); } g.setTextSize(1); }
+    if (mood == LISTENING) for (int i = 0; i < 5; i++) { int bh = (4 + 16 * fabsf(sinf(t / 130.0f + i * .9f))) * sc + 2; g.fillSmoothRoundRect(fx - 30 * sc + i * 14 * sc - 3, min(232 - bh, (int)(fy + 104 * sc - bh / 2)), 6, bh, 3, STAR_BLUE); }
+    if (mood == HAPPY) for (int i = 0; i < 4; i++) { float q = fmodf(t / 1500.0f + i / 4.0f, 1); int x = fx + (i - 1.5f) * 60 * sc, y = fy - 40 * sc - q * 70 * sc, r = (int)((1 - q) * 5 * sc) + 1; uint32_t c = U(lerpC(C3(0xFFF4C2), C3(0), q)); g.fillRect(x - r, y, 2 * r + 1, 1, c); g.fillRect(x, y - r, 1, 2 * r + 1, c); } }
 } face;
 
 // ---- chat bubbles
