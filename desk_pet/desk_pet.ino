@@ -35,6 +35,7 @@ static void onLine(const char *s) {
     else if (!strncmp(s, "@hear ", 6)) { if (hearing) { heard = s + 6; chatUntil = moodUntil = millis() + 15000; } }
     else if (!strncmp(s, "@look ", 6)) { int i = findName(LOOKS, String(s + 6)); if (i >= 0) { pet.look = i; pet.save(); respond({String("New eyes: ") + LOOKS[i].name + "!", LOVE, NOTHING}); } }
     else if (!strncmp(s, "@pupil ", 7)) { int i = findName(PUPILS, String(s + 7)); if (i >= 0) { pet.pupil = i; pet.save(); respond({String(PUPILS[i].name) + " pupils! How do I look?", LOVE, NOTHING}); } }
+    else if (!strcmp(s, "@net")) { String r = netReport(); Serial.println(r); respond({r, CURIOUS, NOTHING}); }
     else if (!strcmp(s, "@wifi forget")) { netForget(); respond({"Okay, I forgot the Wi-Fi.", NORMAL, NOTHING}); }
     else if (!strncmp(s, "@wifi ", 6)) { const char *tab = strchr(s + 6, '\t'); if (tab && tab > s + 6) { netSetWifi(String(s + 6).substring(0, tab - s - 6), String(tab + 1)); respond({"Joining " + String(s + 6).substring(0, tab - s - 6) + "...", THINKING, NOTHING}); } }
     else if (sscanf(s, "@loc %f %f", &la, &lo) == 2 && fabsf(la) <= 90 && fabsf(lo) <= 180) { netSetLoc(la, lo); respond({netUp() ? "Got your location! Checking the sky..." : "Got your location! I'll check the weather once I'm on Wi-Fi.", CURIOUS, NOTHING}); }
@@ -67,7 +68,7 @@ static void live() { // moods, needs, timers, games, Wi-Fi news, and the day/nig
   if (game) { lastTouch = t; gameTick(); return; }
   if (int e = netEvent) { netEvent = 0;
     if (e == 1) respond({"I'm on the Wi-Fi! Now I know the real time.", HAPPY, NOTHING});
-    if (e == 2) respond({"I couldn't join that Wi-Fi. Is the name and password right?", SAD, NOTHING});
+    if (e == 2) respond({netWhy(), SAD, NOTHING});
     if (e == 3 && !asleep) respond(weather()); }
   if (t < chatUntil || t < moodUntil) return;
   heard = said = ""; hearing = false;
