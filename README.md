@@ -39,8 +39,9 @@ board powers up; say "play Doom" to switch to Doom, and press RESET to come back
 The look and moods are inspired by [SukunDev/ESP32-Pet-Robot](https://github.com/SukunDev/ESP32-Pet-Robot)
 and FluxGarage RoboEyes. Drawing uses [LovyanGFX](https://github.com/lovyan03/LovyanGFX).
 
-**Phone:** open `docs/index.html` from GitHub Pages in Chrome on Android, tap Connect, choose DeskPet,
+**Phone:** open https://desk-pet-one.vercel.app in Chrome on Android, tap Connect, choose DeskPet,
 then tap to talk. On iPhone use the free Bluefy browser. Any "BLE UART" app also works: send text lines.
+The page is `docs/index.html`; the Vercel project `desk-pet` deploys it from `main` on every push.
 
 **What it understands** (keyword matching, no AI): hello, jokes, the time and date, timers and reminders
 ("remind me in 10 minutes to stretch"), its name and yours ("call you Bolt", "my name is Sam"),
