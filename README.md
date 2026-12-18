@@ -32,12 +32,12 @@ hold it for 2 seconds to go back to the desk pet. No sound.
 
 ## desk_pet
 
-A desk pet with expressive robot eyes and chat bubbles. Talk to it from your phone over Bluetooth:
+A pixel-art shiba desk pet with chat bubbles. Talk to it from your phone over Bluetooth:
 the phone turns your speech into text and the pet answers on its screen. It starts first whenever the
 board powers up; say "play Doom" to switch to Doom, and press RESET to come back.
 
-The look and moods are inspired by [SukunDev/ESP32-Pet-Robot](https://github.com/SukunDev/ESP32-Pet-Robot)
-and FluxGarage RoboEyes. Drawing uses [LovyanGFX](https://github.com/lovyan03/LovyanGFX).
+Its moods are inspired by [SukunDev/ESP32-Pet-Robot](https://github.com/SukunDev/ESP32-Pet-Robot)
+and FluxGarage RoboEyes; the shiba sprite is original. Drawing uses [LovyanGFX](https://github.com/lovyan03/LovyanGFX).
 
 **Phone:** open https://desk-pet-one.vercel.app in Chrome on Android, tap Connect, choose DeskPet,
 then tap to talk. On iPhone use the free Bluefy browser. Any "BLE UART" app also works: send text lines.
@@ -49,6 +49,10 @@ feeding, playing, how it feels, good night / wake up, coin and dice, and "play D
 
 **Joystick:** press = stroke it, left = feed, right = play, up = how it feels, down = nap / wake.
 **BOOT button:** start Doom. In Doom, hold BOOT for 2 seconds to come back.
+
+Eleven moods show on its face and body: eyes, brows, mouth, blush, tears, ears (perked, flat, drooping),
+tail (wagging, up, down), hopping, trembling, and curling up to sleep while the screen turns to night.
+It trots around when idle and sits by the chat bubbles when you talk. `tools/pet_moods.ps1` captures them all.
 
 It gets hungry, bored and tired over time, dozes off after 5 minutes alone, and remembers its name,
 your name and its needs across restarts.

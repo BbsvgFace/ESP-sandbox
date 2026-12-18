@@ -30,6 +30,7 @@ static void onLine(const char *s) {
     else if (!strncmp(s, "@hear ", 6)) { if (hearing) { heard = s + 6; chatUntil = moodUntil = millis() + 15000; } }
     else if (!strcmp(s, "@shot")) shot();
     else if (!strcmp(s, "@selftest")) brainSelfTest();
+    else if (!strncmp(s, "@mood ", 6)) { face.mood = (Mood)constrain(atoi(s + 6), 0, (int)THINKING); moodUntil = millis() + 9000; } // for screenshots
     return; }
   Serial.printf("HEARD: %s\n", s); wake(); hearing = false; heard = s; said = ""; next_ = think(heard); face.mood = THINKING; thinkUntil = millis() + 700; chatUntil = moodUntil = millis() + 8000; }
 
@@ -55,12 +56,12 @@ static void live() { // moods, needs and timers
 
 void render() {
   uint32_t t = millis(); int shown = said.length() ? (t - saidAt) / 32 : 0; face.chat = t < chatUntil && (heard.length() || said.length() || hearing || thinkUntil); face.talking = said.length() && shown < (int)said.length();
-  g.fillScreen(BG); face.draw();
+  face.draw();
   if (face.chat && face.s < .6f) { int y = 10; 
     if (heard.length() || hearing) { String h = heard.length() ? heard : String("..."); y += bubble(h, 999, y, 3, true) + 14; } else y = 70;
     if (said.length()) bubble(said, shown, y, (236 - y - 14) / 22, false); else if (thinkUntil) { static const char *const d[] = {".", ". .", ". . ."}; bubble(d[t / 200 % 3], 9, y, 1, false); } }
-  else if (!face.chat) { if (pet.clockSet()) { char b[8]; struct tm n = pet.now(); strftime(b, sizeof b, "%H:%M", &n); g.setFont(&fonts::FreeSans9pt7b); g.setTextColor(0x5A6785u); g.setCursor(8, 218); g.print(b); }
-    g.fillSmoothCircle(308, 228, 4, linked ? 0x2C6BFFu : 0x222A3Cu); } // blue dot = phone connected
+  else if (!face.chat) { if (pet.clockSet()) { char b[8]; struct tm n = pet.now(); strftime(b, sizeof b, "%H:%M", &n); g.setFont(&fonts::FreeSans9pt7b); g.setTextColor(face.night > .5f ? 0x8C9BC8u : 0x7A5A1Fu); g.setCursor(8, 222); g.print(b); }
+    g.fillCircle(308, 228, 4, linked ? 0x2C6BFFu : 0x8A7F3Au); } // blue dot = phone connected
   tftPush((const uint8_t *)g.getBuffer()); }
 
 static void shot() { static const char H[] = "0123456789abcdef"; static char b[1281]; uint16_t *p = (uint16_t *)g.getBuffer(); Serial.setTxTimeoutMs(1000); Serial.println("FRAME"); for (int y = 0; y < 240; y++) { for (int x = 0; x < 320; x++) { uint16_t v = __builtin_bswap16(p[y * 320 + x]); for (int k = 0; k < 4; k++) b[x * 4 + k] = H[(v >> (12 - 4 * k)) & 15]; } b[1280] = 0; Serial.println(b); } Serial.println("ENDFRAME"); Serial.setTxTimeoutMs(20); }
