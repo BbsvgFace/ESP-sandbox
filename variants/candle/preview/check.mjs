@@ -33,8 +33,19 @@ const blink=create();
 blink(0);
 assert.equal(measure(blink(3750)).cream,0);
 assert(measure(blink(4100)).cream>5000);
-assert.equal(measure(blink(5900)).cream,0);
-assert(measure(blink(6150)).cream>6000);
+// At 4.2 s into the second recording the lids stay shut for several frames.
+for(const t of [8930,9000,9060,14070,14240,22330,26450,31080,37420]) {
+  assert.equal(measure(blink(t)).cream,0,'closed at '+t);
+}
+assert(measure(blink(38100)).cream>3500);
+const tracking=create();
+tracking(0,0,0,16,0,0);
+assert.equal(measure(tracking(9000,0,0,16,.6,0)).cream,0);
+assert(measure(tracking(9000,0,0,4,.6,0)).cream>3500);
+for(const x of [-1,0,1]) for(const y of [-1,0,1]) {
+  const r=still(0,0,16,x,y);
+  assert(r.minX>0 && r.maxX<319 && r.minY>0 && r.maxY<239 && r.cream>3500);
+}
 const palettes=JSON.parse(readFileSync('build/palettes.json','utf8'));
 const rgb565=v=>{const c=((v>>8)&0xf800)|((v>>5)&0x7e0)|((v>>3)&31);return (c>>8)|((c&255)<<8)};
 for(const [name,a,b] of palettes){
@@ -45,6 +56,15 @@ for(const [name,a,b] of palettes){
   }
 }
 console.log('Verified '+palettes.length+' color pairs in all four shapes.');
+for(let s=0;s<4;s++){
+  const idle=create();
+  for(let ms=0;ms<=41000;ms+=40){
+    const r=measure(idle(ms,0,s,0,0,0));
+    assert(r.lit>200 && r.minX>0 && r.maxX<319 && r.minY>0 && r.maxY<239,
+      JSON.stringify({s,ms,...r}));
+  }
+}
+console.log('All shapes stay inside the TFT through the full idle loop.');
 const regular=create(),wrapped=create();
 for(let t=0;t<=5000;t+=33) {
   assert.deepEqual(regular(t,0,0,0,0,0),wrapped((0xffffff00+t)>>>0,0,0,0,0,0));

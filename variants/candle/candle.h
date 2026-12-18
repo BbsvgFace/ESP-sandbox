@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "glance.h"
+#include "motion.h"
 #ifdef __wasm__
 extern "C" float sinf(float);
 extern "C" float expf(float);
@@ -15,7 +16,7 @@ enum Shape { Circle, Cat, Acorn, Dot };
 struct Input {
   Mood mood = Rest;
   Shape shape = Circle;
-  bool chat = false, talking = false, steer = false;
+  bool chat = false, talking = false, steer = false, follow = false;
   float x = 0, y = 0; // normalized, positive down and right
   uint32_t shell = 0x96394A, light = 0xF8FBBA;
 };
@@ -72,7 +73,8 @@ struct Pose {
   float wide=0, low=0, shut=0, smile=0, stern=0;
   float dilation=1, roll=0, lift=0, squish=0;
   float gx=0, gy=0, chat=0, speech=0, track=0, steer=0;
-  float rx=33, ry=35;
+  // Fractions of each eye's radii. Positive x points toward the nose.
+  float rx=.51f, ry=.48f, ox=.36f, oy=.07f, lean=0, pointer=0;
   void follow(const Pose& b, float dt) {
     const float k=1-expf(-dt/85), quick=1-expf(-dt/41);
     auto step=[&](float& a,float v){ a=mix(a,v,k); };
@@ -81,6 +83,7 @@ struct Pose {
     step(roll,b.roll); step(lift,b.lift); step(squish,b.squish);
     step(chat,b.chat); step(speech,b.speech); step(rx,b.rx); step(ry,b.ry);
     step(track,b.track); steer=mix(steer,b.steer,quick);
+    step(ox,b.ox); step(oy,b.oy); step(lean,b.lean); step(pointer,b.pointer);
     gx=mix(gx,b.gx,quick); gy=mix(gy,b.gy,quick);
   }
 };
@@ -191,16 +194,72 @@ class Face {
   uint32_t lookAt=1150, blinkAt=5800, blinkStart=0;
   bool started=false, blinking=false, twice=false;
   float glanceX=0, glanceY=0;
-  // Cubic interpolation preserves velocity across sampled gaze positions.
-  float key(int field) const {
-    constexpr int last=sizeof glance/sizeof glance[0]-1;
-    float f=age%15000u>14500 ? 0 : clamp((age%15000u)*.01f,0,last);
+  static constexpr uint32_t period=40900;
+  struct Geometry {
+    float x,y,w,h,tilt,dx,dy,sx,sy,slant;
+    void toward(const Geometry &b,float k) {
+      x=mix(x,b.x,k); y=mix(y,b.y,k); w=mix(w,b.w,k); h=mix(h,b.h,k);
+      tilt=mix(tilt,b.tilt,k); dx=mix(dx,b.dx,k); dy=mix(dy,b.dy,k);
+      sx=mix(sx,b.sx,k); sy=mix(sy,b.sy,k); slant=mix(slant,b.slant,k);
+    }
+  };
+  template<int N,int F>
+  static float key(const uint8_t (&samples)[N][F],float f,int field) {
+    f=clamp(f,0,N-1);
     int n=int(f);
-    if (n==last) return glance[last][field];
-    float a=glance[n?n-1:0][field], b=glance[n][field];
-    float c=glance[n+1][field], d=glance[n+1<last?n+2:last][field];
+    if(n==N-1) return samples[n][field];
+    float a=samples[n?n-1:0][field], b=samples[n][field];
+    float c=samples[n+1][field], d=samples[n+2<N?n+2:N-1][field];
     float u=f-n;
     return b+.5f*u*(c-a+u*(2*a-5*b+4*c-d+u*(3*(b-c)+d-a)));
+  }
+  static Geometry sample(uint32_t ms,int dir) {
+    Geometry g{};
+    if(ms>=4200) {
+      float k[10];
+      for(int i=0;i<10;i++)
+        k[i]=key(motion,(float(ms)-4800)*.01f,(dir==1?0:10)+i);
+      g={dir==1?k[0]:320-k[0],k[1],k[2],k[3],(k[4]-128)*.01f,
+         (k[5]-128)*.01f,(k[6]-128)*.01f,k[7]*.01f,k[8]*.01f,(k[9]-128)*.01f};
+      if(ms>=4800 && ms<=40300) return g;
+    }
+    // The first clip measured circles directly in a slightly wider viewport.
+    float v[8];
+    for(int i=0;i<8;i++) v[i]=key(glance,ms>40300?0:ms*.01f,(dir==1?0:8)+i);
+    Geometry a={160+1.26f*(v[0]-160),120+1.26f*(v[1]-120),1.26f*v[2],1.26f*v[3],.12f,
+                dir*(v[4]-v[0])/v[2]-.36f,(v[5]-v[1])/v[3]-.07f,
+                v[6]/(.51f*v[2]),v[7]/(.48f*v[3]),0};
+    if(ms>=4200)
+      a.toward(g,ms>40300?1-ease((ms-40300)/600.f):ease((ms-4200)/600.f));
+    return a;
+  }
+  // Tracking moves the entire pair. The far eye narrows and the gap shortens
+  // as the head turns. Keep the pupils on the nasal side even at full travel.
+  Geometry pointer(int dir) const {
+    float x=p.gx,y=p.gy,turn=__builtin_fabsf(x);
+    float far=clamp(-dir*x,0,1),near=clamp(dir*x,0,1);
+    return {160+50*x-dir*(69-14*turn*turn),123+33*y+dir*10*x*y,
+            66-25*far-4*near*near,73+6*near-9*far,
+            .10f-dir*.32f*x*y,.045f*far+.035f*dir*x,-.07f*y,
+            1+.04f*far,1-.045f*turn,-dir*.27f*x*y};
+  }
+  static float recordedBlink(uint32_t ms) {
+    // Start, complete closure, first opening and return to full height.
+    static constexpr uint16_t lids[][4]={
+      {3540,3730,3790,4025}, {8740,8920,9070,9400}, {13860,14050,14270,14580},
+      {22130,22310,22450,22750}, {26250,26390,26630,26960},
+      {30870,31060,31090,31420}, {37180,37370,37540,37850}
+    };
+    for(const auto &b:lids) {
+      if(ms<b[0]) break;
+      if(ms<=b[3]) {
+        if(ms<b[1]) return ease(float(ms-b[0])/(b[1]-b[0]));
+        if(ms<=b[2]) return 1;
+        float u=float(ms-b[2])/(b[3]-b[2]);
+        return (1-u)*(1-u);
+      }
+    }
+    return 0;
   }
   uint32_t randomWord() {
     seed^=seed<<13; seed^=seed>>17; seed^=seed<<5; return seed;
@@ -233,9 +292,9 @@ class Face {
     }
     a.gx=glanceX; a.gy=glanceY;
     switch(in.shape) {
-      case Cat:   a.rx=7.5f; a.ry=48; break;
-      case Acorn: a.rx=30; a.ry=61; break;
-      case Dot:   a.rx=6.5f; a.ry=9; break;
+      case Cat:   a.rx=.215f; a.ry=.70f; a.ox=.35f; a.oy=.04f; a.lean=-.31f; break;
+      case Acorn: a.rx=.49f; a.ry=.92f; a.ox=.19f; a.oy=.22f; a.lean=-.11f; break;
+      case Dot:   a.rx=.105f; a.ry=.126f; a.ox=.56f; a.oy=.11f; break;
       default: break;
     }
     switch(in.mood) {
@@ -251,16 +310,11 @@ class Face {
       case Thinking: a.low=.27f; a.gx=.84f; a.gy=-.92f; a.roll=-.09f; break;
       default:
         a.track=(!in.chat && !in.steer) ? 1.f : 0.f;
-        // A slow stretch punctuates the shorter gaze shifts.
-        a.wide=ease((sinf(t*1.256637f-2)-.52f)/.48f)*.86f;
-        // An occasional long, heavy-lidded blink between stretches.
-        if (!in.steer && !in.chat) {
-          float beat=(age%15000u)*.001f;
-          a.low=ease((beat-9.2f)/.65f)*(1-ease((beat-10.6f)/.45f));
-          a.shut=ease((beat-10.15f)/.26f)*(1-ease((beat-10.65f)/.32f));
-          a.gy=mix(a.gy,0,a.low);
+        a.pointer=in.follow;
+        if(in.follow) {
+          a.gx=clamp(in.x,-1,1); a.gy=clamp(in.y,-1,1);
         }
-        a.roll=.07f*sinf(t*1.570796f); break;
+        break;
     }
     if(in.chat) { a.gx=.95f; a.gy=0; }
     if(in.steer) {
@@ -271,28 +325,33 @@ class Face {
   }
   void eye(uint16_t* buf,const Input& in,float t,float close,int dir) {
     float s=scale(), size=s*(1-dir*p.squish);
-    float roll=p.roll;
     float cx=mix(160,53,p.chat)-dir*68*s+14*p.gx*p.steer*s;
-    float cy=mix(132,111,p.chat)+s*(p.lift+3*sinf(t*3.141593f)-dir*68*roll-8*p.wide);
+    float cy=mix(132,111,p.chat)+s*(p.lift+3*sinf(t*3.141593f)-dir*68*p.roll-8*p.wide);
     cy+=p.gy*15*p.steer*s;
     float stretch=1+.024f*sinf(t*3.141593f)+p.speech*.055f*sinf(t*17);
-    float beat=float(age%15000u);
-    float weight=p.track*(1-ease((beat-4200)/530)+ease((beat-14500)/500));
-    weight*=1-ease(p.chat/.55f);
-    float lid=ease((beat-3540)/190)*(1-ease((beat-3790)/235));
-    close=mix(close,lid,weight);
-    int base=dir==1?0:8;
-    float k[8]={};
-    if(weight>0) for(int j=0;j<8;j++) k[j]=key(base+j);
+    float weight=p.track*(1-ease(p.chat/.55f));
+    Geometry g=sample(age%period,dir);
+    if(p.pointer>0) g.toward(pointer(dir),p.pointer);
+    // The circular demo has more headroom than a 4:3 panel.
+    g.y=clamp(g.y,g.h+3,237-g.h);
     auto project=[&](Point v) -> Point {
       return {cx+dir*v.x*size*(1+dir*.085f*p.gx*p.steer),
-              cy+(stretch*v.y+dir*v.x*roll)*size};
+              cy+(stretch*v.y+dir*v.x*p.roll)*size};
     };
-    Outline body, pupil;
-    const float closed=mix(p.shut,1,close*(1-p.smile));
-    float inward=18*(1-.68f*__builtin_fabsf(p.gx));
-    float px=inward+dir*p.gx*24-2.5f*dir;
-    float py=-3+25*p.gy+6*p.wide;
+    Outline body,pupil;
+    float closed=mix(p.shut,1,close*(1-p.smile));
+    float inward=p.ox*62*(1-.68f*__builtin_fabsf(p.gx));
+    float px=inward+dir*p.gx*24;
+    float py=70*p.oy+25*p.gy;
+    // A shear in y keeps x monotone for the column rasterizer. Compensate
+    // for the shear so the measured vertical radius is preserved.
+    float slant=clamp(g.slant+p.lean,-.75f,.75f);
+    float pupilHeight=__builtin_sqrtf(1-slant*slant);
+    float tilt=clamp(g.tilt,-.8f,.8f);
+    float height=__builtin_sqrtf(1-tilt*tilt);
+    float lidRoll=closed>0 ? clamp((sample(age%period,-dir).y-g.y)/136,-.23f,.23f) : 0;
+    float pupilX=g.x+dir*g.w*(p.ox+g.dx);
+    float pupilY=g.y+g.h*(p.oy+g.dy);
     for(int i=0;i<12;i++) {
       Point v=blend(open.p[i],wide.p[i],p.wide);
       v=blend(v,low.p[i],p.low);
@@ -301,21 +360,23 @@ class Face {
       v=blend(v,shut.p[i],closed);
       body.p[i]=project(v);
       Point q=roundPupil.p[i];
-      float h=p.ry*p.dilation;
-      pupil.p[i]=project({px+q.x*p.rx*p.dilation,py+q.y*h});
+      pupil.p[i]=project({px+q.x*62*p.rx*p.dilation,
+                          py+(q.y+p.lean*q.x)*70*p.ry*p.dilation});
       if(weight>0) {
-        Point z=blend(wide.p[i],shut.p[i],closed);
-        constexpr float fit=1.26f;
-        Point eyeKey={160+fit*(k[0]-160+dir*z.x*k[2]/61),
-                      120+fit*(k[1]-120+z.y*k[3]/mix(72,56,closed))};
-        Point dotKey={160+fit*(k[4]-160+dir*q.x*k[6]*p.rx/33),
-                      120+fit*(k[5]-120+q.y*k[7]*p.ry/35)};
+        Point ellipse={q.x,q.y*height+q.x*tilt};
+        // At full closure the filmed eyelid is about 4 pixels thick.
+        float lower=i>6 ? 2.35f : 0.f;
+        Point line={shut.p[i].x/64,(shut.p[i].y-lower)/52+lidRoll*q.x};
+        Point z=blend(ellipse,line,closed);
+        Point eyeKey={g.x+dir*z.x*g.w,g.y+z.y*g.h};
+        Point dotKey={pupilX+dir*q.x*p.rx*g.w*g.sx,
+                      pupilY+(q.y*pupilHeight+q.x*slant)*p.ry*g.h*g.sy};
         body.p[i]=blend(body.p[i],eyeKey,weight);
         pupil.p[i]=blend(pupil.p[i],dotKey,weight);
       }
     }
     raster.paint(buf,body,pupil,Color(in.shell),Color(in.light),
-                 (1-ease((closed-.65f)/.32f))*(1-ease(p.smile/.8f)));
+                 (1-ease((closed-.69f)/.16f))*(1-ease(p.smile/.8f)));
   }
 public:
   float scale() const { return mix(1,.355f,p.chat); }
@@ -328,7 +389,7 @@ public:
     Pose goal=target(in,t);
     if(!started) { p=goal; started=true; }
     else p.follow(goal,float(dt>500?500:dt));
-    float k=blink();
+    float k=mix(blink(),recordedBlink(age%period),p.track);
     if(in.steer) k=0;
     for(int i=0;i<320*240;i++) buf[i]=0;
     eye(buf,in,t,k,1);

@@ -15,6 +15,7 @@ for (const name of ['build_opt.h','desk_pet.ino','games.h','link.h','net.h','par
 }
 copyFileSync(join(local,'candle.h'),join(dest,'candle.h'));
 copyFileSync(join(local,'glance.h'),join(dest,'glance.h'));
+copyFileSync(join(local,'motion.h'),join(dest,'motion.h'));
 const adapter=readFileSync(join(local,'adapter.h'),'utf8');
 writeFileSync(join(dest,'face.h'),adapter+'\n'+original.slice(cut));
 // Append variant looks so indices already stored on the board stay valid.
