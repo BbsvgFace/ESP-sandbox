@@ -4,6 +4,7 @@
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include "brain.h"
+#include "candle.h"   // the Candle face style (from variants/candle); pet.style chooses it
 
 static LGFX_Sprite g; // the whole screen; tft.h sends it to the display
 
@@ -82,7 +83,16 @@ static struct Face {
     if (storm && (t / 50) % 97 == 0) g.fillScreen(0x1E1C33u);
     if (rain) for (int i = 0; i < 26; i++) { int x = (i * 97 + (int)(t / 30)) % 340 - 10, y = (int)((t / 4 + i * 61) % 270) - 20; g.drawLine(x, y, x - 3, y + 9, 0x24345Eu); }
     if (snow) for (int i = 0; i < 30; i++) { int y = (int)((t / 28 + i * 53) % 260) - 10, x = (i * 71) % 320 + (int)(6 * sinf(t / 700.0f + i)); g.fillCircle(x, y, 1 + i % 2, 0x8E95B8u); } }
+  candle::Face candleEyes;   // keeps its own animation state, about 5 KB
+  void drawCandle() {
+    static constexpr candle::Mood M[] = {candle::Rest, candle::Happy, candle::Curious, candle::Sleepy, candle::Asleep, candle::Angry,
+                                         candle::Scared, candle::Love, candle::Sad, candle::Listening, candle::Thinking};
+    static_assert(THINKING == 10, "keep the Candle mood order in step with brain.h");
+    candle::Input in; in.mood = M[mood]; in.shape = (candle::Shape)pet.pupil; in.shell = LOOKS[pet.look].white; in.light = LOOKS[pet.look].pupil;
+    in.chat = chat; in.talking = talking; in.steer = forced; in.x = fgx; in.y = fgy;
+    candleEyes.draw((uint16_t *)g.getBuffer(), millis(), in); s = candleEyes.scale(); }
   void draw() {
+    if (pet.style == 1) { drawCandle(); return; }
     uint32_t t = millis(); fb = (uint16_t *)g.getBuffer(); g.fillScreen(0); weatherFx(t); night += ((mood == ASLEEP ? 1.f : 0.f) - night) * .06f;
     s += ((chat ? .42f : 1) - s) * .22f;  // (frame-based; fine for a short slide)
     // eyes wander, blink, and look at the bubbles while chatting

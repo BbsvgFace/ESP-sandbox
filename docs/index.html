@@ -60,7 +60,8 @@ dialog input{width:100%}
   <button id="connect">Connect</button>
 </header>
 <dialog id="settings" aria-labelledby="st">
-  <h2 id="st">Eye colour</h2><div class="row" id="looks"></div>
+  <h2 id="st">Face style</h2><div class="row" id="styles"></div>
+  <h2>Eye colour</h2><div class="row" id="looks"></div>
   <h2>Pupils</h2><div class="row" id="pupils"></div>
   <h2>Wi-Fi, for internet time and weather</h2>
   <p class="warn" id="netnote">Muffin is looking for networks…</p>
@@ -125,12 +126,13 @@ talk.onclick=()=>{
   rec.start()};
 
 // Settings: eye colour, pupils, Wi-Fi, location
-const LOOKS=[['classic','#F6F2FF','#5B74F2'],['mint','#2EE08A','#3A1FB8'],['berry','#E0156B','#D7F21E'],['ember','#E6E2DE','#E5281E'],['lilac','#C9A8FF','#3B1D6E'],['sunny','#FFD23F','#7A3BFF'],['ghost','#F6F2FF','#15151F'],['ocean','#7FE7FF','#0B3D91']];
+const LOOKS=[['classic','#F6F2FF','#5B74F2'],['mint','#2EE08A','#3A1FB8'],['berry','#E0156B','#D7F21E'],['ember','#E6E2DE','#E5281E'],['lilac','#C9A8FF','#3B1D6E'],['sunny','#FFD23F','#7A3BFF'],['ghost','#F6F2FF','#15151F'],['ocean','#7FE7FF','#0B3D91'],['candle','#96394A','#F8FBBA'],['doorbell','#BCBCBC','#D21C08'],['dragonfruit','#A5004F','#CDFF17'],['junebug','#21F56F','#3108A7'],['snowball','#FDFDFD','#5D73ED'],['seaglass','#FAFAFA','#1E8661']];
 const PUPILS=[['round',8,8],['cat',3,12],['acorn',6,11],['dot',4,4]];
 function pick(row,btn){for(const b of row.children)b.setAttribute('aria-pressed',b===btn)}
 function el(tag,cls,style){const e=document.createElement(tag);if(cls)e.className=cls;if(style)e.style.cssText=style;return e}
 for(const [n,w,p] of LOOKS){const b=el('button','sw');b.setAttribute('aria-label',n+' eyes');b.setAttribute('aria-pressed','false');
   for(let k=0;k<2;k++){const i=el('i','','background:'+w);i.append(el('b','','background:'+p));b.append(i)}
+for(const [n,label] of [['candle','Candle'],['classic','Classic']]){const b=el('button','pu');b.textContent=label;b.setAttribute('aria-pressed','false');b.onclick=()=>{pick($('styles'),b);send('@style '+n)};$('styles').append(b)}
   b.onclick=()=>{pick($('looks'),b);send('@look '+n)};$('looks').append(b)}
 for(const [n,w,h] of PUPILS){const b=el('button','pu');b.setAttribute('aria-pressed','false');
   b.append(el('span','',`display:inline-block;width:${w}px;height:${h}px;border-radius:50%;background:var(--eye);margin-right:8px;vertical-align:middle`),n);

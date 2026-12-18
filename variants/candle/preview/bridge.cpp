@@ -1,4 +1,4 @@
-#include "../candle.h"
+#include "../../../desk_pet/candle.h"
 
 static uint16_t pixels[320*240];
 static candle::Face face;

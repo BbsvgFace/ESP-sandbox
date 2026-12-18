@@ -57,7 +57,10 @@ around, and its eyes move beside the chat bubbles when you talk. `tools/pet_mood
 **Games:** Snake, and Follow the eyes (Muffin looks in a sequence of directions; copy it with the stick).
 Open them with the joystick (right), or say "play a game" or "play snake". High scores are remembered.
 
-**Looks:** eight eye colours and four pupil shapes, from the phone page settings or by voice
+**Face styles:** Candle (default; from variants/candle, measured from Lil Guy recordings, with sparkles,
+bubbles, tears, hearts and thinking dots) or Classic. Switch in the phone page settings or say "candle eyes" / "classic face".
+
+**Looks:** fourteen eye colours and four pupil shapes, from the phone page settings or by voice
 ("make your eyes mint", "cat eyes").
 
 **Wi-Fi:** join Wi-Fi and share a rough location from the phone page settings. Muffin then keeps internet

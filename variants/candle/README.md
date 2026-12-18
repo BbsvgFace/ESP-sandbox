@@ -10,36 +10,11 @@ Open [preview.html](preview.html) locally after downloading it. Select **Play Se
 - **Expand** fills the browser window and keeps the 4:3 viewBox centered. Press Escape or Close to return. The preview uses the full palette colors. The ESP screen remains limited to 320 × 240 RGB565 and uses the existing antialiased rasterizer.
 - For a custom vector renderer, call `eyes.paths(now, state, paint)` once per frame. The callback receives `(const candle::Outline& eye, const candle::Outline& pupil, float opacity)` for the left eye and then the right. Each outline starts at point 0 and uses cubic segments through points 1–3, 4–6, 7–9 and 10–11–0. Clip each pupil to its own outline. The opacity applies only to the pupil.
 
-## Handoff for the integration AI
+## In the pet
 
-Use branch `variant/circle-candle` and start with `variants/candle/candle.h`, `glance.h`, `motion.h`, `colors.json` and `adapter.h`. The tested base is `f75f1d9`. Keep the current face available. Use the adapter in a separate build or behind a renderer choice. Keep the existing brain, BLE commands, display driver, chat helpers, game inputs and partition map. The supplied staging script demonstrates the complete alternate build. It does not upload firmware or deploy the phone page.
-
-Run from the repository root with Node, Arduino CLI, ESP32 Arduino 3.3.x and LovyanGFX available.
-
-```sh
-node variants/candle/stage.mjs
-arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=custom --jobs 6 --build-path build/esp32 build/candle_pet
-```
-
-- The script generates `build/candle_pet/candle_pet.ino` with the original sketch logic and a separate `build/candle_phone/index.html` with 14 swatches. Those generated folders are disposable. Re-run the script after changes. The normal repo flash script still targets the original pet.
-- Use `@look seaglass` to select the new white and green palette. The replay changes shapes only in the preview. Firmware keeps the user's selected pupil shape across the entire motion sequence.
-- To try a color using the existing BLE text protocol, send `@look junebug`. To return to the linked combination send `@look candle` and `@pupil round` on separate lines. Other pupil commands are `cat`, `acorn` and `dot`. The original eight color indices are preserved. An existing saved look wins on boot. A fresh installation defaults to Candle.
-- The alternate sketch keeps the original clock, status and chat overlays. Weather data is untouched. The preview shows the chat eye placement without drawing a conversation.
-- `eyes.draw` includes the new effects automatically. Set `state.effects = false` to disable them. Chat and game steering suppress them automatically. For a custom renderer, call `eyes.accents(paint)` immediately after `eyes.paths`. The callback receives `(const candle::Outline& path, uint32_t rgb, float alpha)` for up to four marks. Composite them over the eyes in order using 24-bit RGB and opacity from 0 to 1.
-- Keep one `candle::Face` in static storage. Its coverage buffer uses about 5 KiB. Call `draw` once per frame with a writable 320 × 240 buffer. It clears the frame to black and writes big-endian RGB565 for the existing LovyanGFX sprite and `tftPushAsync`. Draw any foreground overlays afterward. No per-frame heap allocations or delays are required.
-- `candle::Input` accepts 24-bit RGB for `shell` and `light`. Set `follow` for interactive idle tracking with natural blinks. Game gaze uses `steer` to suppress blinks. Both use `x` and `y` clamped to ±1, positive right and down. The adapter leaves `follow` off until an integration supplies coordinates. Use `chat` for the left-side layout and `talking` for a gentle pulse.
-
-```cpp
-#include "candle.h"
-static candle::Face eyes;
-static candle::Input state;
-
-void renderEyes(uint16_t *sprite, uint32_t now) {
-  state.shape = candle::Circle;
-  state.mood = candle::Rest;
-  eyes.draw(sprite, now, state);
-}
-```
+The renderer is built into the desk pet as the "candle" face style: `desk_pet/candle.h`, `glance.h` and
+`motion.h` (moved there from this folder), drawn by `drawCandle()` in `desk_pet/face.h`. Its six palettes
+are in `LOOKS` in `desk_pet/brain.h`. `stage.mjs` now only writes `build/palettes.json` for the preview tools.
 
 ## Visual reference
 
