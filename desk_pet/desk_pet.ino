@@ -2,6 +2,7 @@
 #include "brain.h"
 #include "face.h"
 #include "link.h"
+#include "tft.h"
 #include "esp_ota_ops.h"
 
 #define JOY_X 47
@@ -14,11 +15,11 @@ static void shot();
 static String heard, said; static bool hearing; static uint32_t saidAt, thinkUntil, chatUntil, moodUntil, lastTouch; static Reply next_; static bool asleep;
 
 static void say(const Reply &r) { said = r.text; saidAt = millis(); chatUntil = saidAt + 5000 + r.text.length() * 70; face.mood = r.mood; moodUntil = chatUntil; linkSay(r.text); }
-static void wake() { asleep = false; lastTouch = millis(); lcd.setBrightness(230); }
+static void wake() { asleep = false; lastTouch = millis(); tftBrightness(230); }
 static void act(Act a) {
   if (a == GO_SLEEP) asleep = true; // closes its eyes once the bubble is gone
   if (a == RUN_DOOM) { const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
-    if (p && esp_ota_set_boot_partition(p) == ESP_OK) { for (uint32_t t = millis(); millis() - t < 2500;) render(); pet.save(); lcd.setBrightness(0); esp_restart(); } say({"I can't find Doom. Flash it first!", SAD, NOTHING}); } }
+    if (p && esp_ota_set_boot_partition(p) == ESP_OK) { for (uint32_t t = millis(); millis() - t < 2500;) render(); pet.save(); tftBrightness(0); esp_restart(); } say({"I can't find Doom. Flash it first!", SAD, NOTHING}); } }
 static void respond(const Reply &r) { wake(); heard = ""; hearing = false; say(r); act(r.act); }
 
 static void onLine(const char *s) {
@@ -47,7 +48,7 @@ static void live() { // moods, needs and timers
   if (t < chatUntil || t < moodUntil) return;
   heard = said = ""; hearing = false;
   if (!asleep && (t - lastTouch > 300000 || pet.energy < 3)) asleep = true; if (asleep && pet.energy > 99 && t - lastTouch > 3600000) { asleep = false; lastTouch = t; }
-  if (asleep) { if (face.mood != ASLEEP) { face.mood = ASLEEP; lcd.setBrightness(40); } return; }
+  if (asleep) { if (face.mood != ASLEEP) { face.mood = ASLEEP; tftBrightness(40); } return; }
   if (t - lastTouch > 240000) { face.mood = SLEEPY; return; }
   if ((pet.food < 20 || pet.fun < 20) && t - lastNag > 600000) { lastNag = t; uint32_t keep = lastTouch; say({pet.food < 20 ? "My tummy is rumbling..." : "I'm bored. Play with me?", SAD, NOTHING}); lastTouch = keep; return; }
   if (t > nextIdle || face.mood == ASLEEP || (face.mood != NORMAL && face.mood != CURIOUS && face.mood != HAPPY)) { int r = random(10); face.mood = r < 5 ? NORMAL : r < 9 ? CURIOUS : HAPPY; nextIdle = t + (face.mood == HAPPY ? 1500 : random(5000, 11000)); } }
@@ -60,13 +61,13 @@ void render() {
     if (said.length()) bubble(said, shown, y, (236 - y - 14) / 22, false); else if (thinkUntil) { static const char *const d[] = {".", ". .", ". . ."}; bubble(d[t / 200 % 3], 9, y, 1, false); } }
   else if (!face.chat) { if (pet.clockSet()) { char b[8]; struct tm n = pet.now(); strftime(b, sizeof b, "%H:%M", &n); g.setFont(&fonts::FreeSans9pt7b); g.setTextColor(0x5A6785u); g.setCursor(8, 218); g.print(b); }
     g.fillSmoothCircle(308, 228, 4, linked ? 0x2C6BFFu : 0x222A3Cu); } // blue dot = phone connected
-  g.pushSprite(0, 0); }
+  tftPush((const uint8_t *)g.getBuffer()); }
 
 static void shot() { static const char H[] = "0123456789abcdef"; static char b[1281]; uint16_t *p = (uint16_t *)g.getBuffer(); Serial.setTxTimeoutMs(1000); Serial.println("FRAME"); for (int y = 0; y < 240; y++) { for (int x = 0; x < 320; x++) { uint16_t v = __builtin_bswap16(p[y * 320 + x]); for (int k = 0; k < 4; k++) b[x * 4 + k] = H[(v >> (12 - 4 * k)) & 15]; } b[1280] = 0; Serial.println(b); } Serial.println("ENDFRAME"); Serial.setTxTimeoutMs(20); }
 
 void setup() {
   Serial.begin(115200); Serial.setTxTimeoutMs(20); pinMode(JOY_SW, INPUT_PULLUP); pinMode(BTN_BOOT, INPUT_PULLUP);
-  lcd.init(); lcd.setRotation(3); lcd.setBrightness(230); lcd.fillScreen(BG); g.setPsram(true); g.setColorDepth(16); if (!g.createSprite(320, 240)) { Serial.println("no memory for screen"); while (1) delay(1000); }
+  tftBegin(); g.setPsram(true); g.setColorDepth(16); if (!g.createSprite(320, 240)) { Serial.println("no memory for screen"); while (1) delay(1000); }
   pet.load(); linkBegin("DeskPet"); wake(); say({pet.owner.length() ? "Hi " + pet.owner + "! " + pet.name + " is awake!" : "Hi! I'm " + pet.name + ". Connect your phone and talk to me!", HAPPY, NOTHING}); Serial.println("PET READY"); }
 
 void loop() {

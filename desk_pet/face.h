@@ -5,13 +5,7 @@
 #include <LovyanGFX.hpp>
 #include "brain.h"
 
-class Screen : public lgfx::LGFX_Device { lgfx::Panel_ILI9341 p; lgfx::Bus_SPI b; lgfx::Light_PWM l;
-public: Screen() {
-    { auto c = b.config(); c.spi_host = SPI2_HOST; c.spi_mode = 0; c.freq_write = 40000000; c.freq_read = 2000000; c.dma_channel = SPI_DMA_CH_AUTO; c.pin_sclk = 14; c.pin_mosi = 13; c.pin_miso = 12; c.pin_dc = 2; b.config(c); p.setBus(&b); }
-    { auto c = p.config(); c.pin_cs = 15; c.pin_rst = -1; c.pin_busy = -1; c.bus_shared = false; c.readable = true; p.config(c); }
-    { auto c = l.config(); c.pin_bl = 21; c.freq = 20000; c.pwm_channel = 1; l.config(c); p.setLight(&l); }
-    setPanel(&p); } };
-static Screen lcd; static LGFX_Sprite g(&lcd);
+static LGFX_Sprite g; // the whole screen; tft.h sends it to the display
 
 static const uint32_t BG = 0x05070D;
 static uint32_t shade(uint32_t c, float k) { return lgfx::color888(((c >> 16) & 255) * k, ((c >> 8) & 255) * k, (c & 255) * k); }
