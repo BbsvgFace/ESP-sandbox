@@ -11,6 +11,7 @@
 #define BTN_BOOT 0
 
 void render();
+static uint32_t drawUs;
 static void shot();
 static String heard, said; static bool hearing; static uint32_t saidAt, thinkUntil, chatUntil, moodUntil, lastTouch; static Reply next_; static bool asleep;
 
@@ -56,7 +57,7 @@ static void live() { // moods, needs and timers
 
 void render() {
   uint32_t t = millis(); int shown = said.length() ? (t - saidAt) / 32 : 0; face.chat = t < chatUntil && (heard.length() || said.length() || hearing || thinkUntil); face.talking = said.length() && shown < (int)said.length();
-  face.draw();
+  uint32_t d0 = micros(); face.draw(); drawUs = micros() - d0;
   if (face.chat && face.s < .6f) { int y = 10; 
     if (heard.length() || hearing) { String h = heard.length() ? heard : String("..."); y += bubble(h, 999, y, 3, true) + 14; } else y = 70;
     if (said.length()) bubble(said, shown, y, (236 - y - 14) / 22, false); else if (thinkUntil) { static const char *const d[] = {".", ". .", ". . ."}; bubble(d[t / 200 % 3], 9, y, 1, false); } }
@@ -68,9 +69,9 @@ static void shot() { static const char H[] = "0123456789abcdef"; static char b[1
 
 void setup() {
   Serial.begin(115200); Serial.setTxTimeoutMs(20); pinMode(JOY_SW, INPUT_PULLUP); pinMode(BTN_BOOT, INPUT_PULLUP);
-  tftBegin(); g.setPsram(true); g.setColorDepth(16); if (!g.createSprite(320, 240)) { Serial.println("no memory for screen"); while (1) delay(1000); }
+  tftBegin(); g.setPsram(false); g.setColorDepth(16);   /* internal RAM: much faster to draw into than PSRAM */ if (!g.createSprite(320, 240)) { Serial.println("no memory for screen"); while (1) delay(1000); }
   pet.load(); linkBegin("DeskPet"); wake(); say({pet.owner.length() ? "Hi " + pet.owner + "! " + pet.name + " is awake!" : "Hi! I'm " + pet.name + ". Connect your phone and talk to me!", HAPPY, NOTHING}); Serial.println("PET READY"); }
 
 void loop() {
   static uint32_t stat, n; Line l; while (linkPoll(l)) onLine(l.s); buttons(); live(); render(); n++; 
-  if (millis() - stat > 10000) { Serial.printf("STAT fps=%.1f linked=%d mood=%d heap=%u min=%u\n", n * 1000.0 / (millis() - stat), linked, face.mood, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap()); stat = millis(); n = 0; } delay(1); }
+  if (millis() - stat > 10000) { Serial.printf("STAT fps=%.1f draw=%ums wait=%ums linked=%d mood=%d heap=%u min=%u\n", n * 1000.0 / (millis() - stat), (unsigned)(drawUs / 1000), (unsigned)(pushWaitUs / 1000), linked, face.mood, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap()); stat = millis(); n = 0; } delay(1); }

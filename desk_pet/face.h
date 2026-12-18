@@ -29,7 +29,7 @@ static void drawEye(const Eye &e, bool innerIsRight, bool heart) {
   const float pcx = e.px * e.rx * .42f, pcy = e.py * e.ry * .42f, prx = max(.01f, e.pw * e.rx), pry = max(.01f, e.ph * e.ry), pmin = min(prx, pry); const Col black = {0, 0, 0};
   // no divisions in the loop: the ESP32-S3 has no fast hardware divide
   const float irx2 = 1 / (e.rx * e.rx), iry2 = 1 / (e.ry * e.ry), iprx2 = 1 / (prx * prx), ipry2 = 1 / (pry * pry), isrx2 = 1 / (srx * srx), isry2 = 1 / (sry * sry), hr = rmin * .5f, hp = pmin * .5f, hs = min(srx, sry) * .5f, ipry = 1.15f / pry;
-  const float span = R * 1.36f + 2;
+  const float span = (e.glow > .02f ? R * 1.36f : R) + 2;               // only the eye itself, plus its glow if any
   for (int y = y0; y <= y1; y++) {
     const float dy = y + .5f - e.cy, h2 = span * span - dy * dy; if (h2 <= 0) continue; const float hw = sqrtf(h2);
     const int xa = max(x0, (int)(e.cx - hw)), xb = min(x1, (int)(e.cx + hw)); const float dx0 = xa + .5f - e.cx;
@@ -37,8 +37,7 @@ static void drawEye(const Eye &e, bool innerIsRight, bool heart) {
     for (int x = xa; x <= xb; x++, lx += cs, ly -= sn) {
       const float en = lx * lx * irx2 + ly * ly * iry2;
       if (en > 1.8f) continue;
-      if (e.glow > .02f && en > .9f) blendPx(x, y, e.white, e.glow * .3f * clamp01(1 - (en - 1) * 1.7f));  // soft glow
-      if (en < 1.12f) blendPx(x, y, black, clamp01((1.12f - en) * hr));                                  // thin gap where the eyes touch
+      if (e.glow > .02f && en > .9f) blendPx(x, y, e.white, e.glow * .3f * clamp01(1 - (en - 1) * 1.7f) * clamp01((ly - (topY + tilt * lx)) / (R * .25f) + 1));  // soft glow, not above the lid
       float a = clamp01((1 - en) * hr + .5f); if (a <= 0) continue;
       a *= clamp01(ly - (topY + tilt * lx) + .5f) * clamp01(botY - ly + .5f);
       if (e.smile > .01f) { float sy = ly - scy; a *= 1 - clamp01((1 - lx * lx * isrx2 - sy * sy * isry2) * hs + .5f); }
@@ -58,8 +57,8 @@ static struct Face {
   // where each mood puts the eyes, before the face is moved and scaled
   void target(Eye &l, Eye &r, uint32_t t) {
     // Lil Guy "starboy": white eyes, big round periwinkle pupils
-    Eye b = {0, 0, 60, 74, 0, 0, 0, 0, 0, gx, gy, .42f, .34f, 0, C3(STAR_WHITE), C3(STAR_BLUE)}; l = b; r = b;
-    l.rot = .1f; r.rot = -.08f; r.rx *= 1.05f; r.ry *= 1.05f; r.cy = -3;                 // leaning, one a bit bigger, like a hand-drawn face
+    Eye b = {0, 0, 62, 70, 0, 0, 0, 0, 0, 0, gy * .7f + .12f, .5f, .45f, 0, C3(STAR_WHITE), C3(STAR_BLUE)}; l = b; r = b;
+    l.rot = -.13f; r.rot = .13f; l.px = .32f + gx * .6f; r.px = -.32f + gx * .6f;  // separate ovals leaning outward, pupils toward the middle
     auto both = [&](auto f) { f(l); f(r); };
     switch (mood) {
       case HAPPY: both([](Eye &e) { e.smile = 1; e.pw = 0; e.ry *= .92f; }); break;
@@ -77,7 +76,7 @@ static struct Face {
   }
   void draw() {
     uint32_t t = millis(); fb = (uint16_t *)g.getBuffer(); g.fillScreen(0); night += ((mood == ASLEEP ? 1.f : 0.f) - night) * .06f;
-    s += ((chat ? .42f : 1) - s) * .22f;
+    s += ((chat ? .42f : 1) - s) * .22f;  // (frame-based; fine for a short slide)
     // eyes wander, blink, and look at the bubbles while chatting
     if (t > gazeAt) { gx = random(-100, 101) / 110.0f; gy = random(-100, 101) / 160.0f; gazeAt = t + random(900, 3200); }
     if (chat) { gx = .7f; gy = 0; }
@@ -85,13 +84,14 @@ static struct Face {
     Eye l, r; target(l, r, t);
     if (mood != ASLEEP && t - blinkAt < 150) { float k = 1 - fabsf((t - blinkAt) / 75.0f - 1); l.lidT = max(l.lidT, k); r.lidT = max(r.lidT, k); }
     // place the face
-    float fx = chat ? 52 : 160 + 9 * sinf(t / 2300.0f), fy = chat ? 112 : 116 + 5 * sinf(t / 1700.0f), sc = s;
+    float fx = chat ? 62 : 160 + 9 * sinf(t / 2300.0f), fy = chat ? 112 : 116 + 5 * sinf(t / 1700.0f), sc = s;
     if (mood == HAPPY) fy -= fabsf(sinf(t / 160.0f)) * 10 * sc;
     if (mood == ANGRY && (t / 60) % 2) fx += 3;
     if (mood == SCARED) { fx += random(-2, 3); fy += random(-2, 3); }
-    for (Eye *e : {&l, &r}) { e->cx = fx + (e == &l ? -54 : 54) * sc; e->cy = fy + e->cy * sc; e->rx *= sc; e->ry *= sc; }
+    for (Eye *e : {&l, &r}) { e->cx = fx + (e == &l ? -74 : 74) * sc; e->cy = fy + e->cy * sc; e->rx *= sc; e->ry *= sc; }
     if (!started) { L = l; R = r; started = true; }
-    float k = mood == SCARED ? .5f : .28f; L = lerpE(L, l, k); R = lerpE(R, r, k);
+    static uint32_t last = t; float dt = min<uint32_t>(100, t - last) / 40.0f; last = t;            // same speed at any frame rate
+    float k = 1 - powf(1 - (mood == SCARED ? .5f : .28f), dt); L = lerpE(L, l, k); R = lerpE(R, r, k);
     if (mood == ASLEEP) for (Eye *e : {&L, &R}) {                                          // closed: soft smiling lines
       float w = max(3.0f, e->rx * .12f); g.fillEllipseArc(e->cx, e->cy - e->ry * .15f, e->rx * .62f, e->rx * .62f - w, e->ry * .32f, e->ry * .32f - w, 25, 155, U(lerpC(C3(GLOW_PURPLE), C3(0), .2f))); }
     else { drawEye(L, true, mood == LOVE); drawEye(R, false, mood == LOVE); }

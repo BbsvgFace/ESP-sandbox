@@ -8,7 +8,7 @@
 #define TFT_MOSI 13
 #define TFT_MISO 12
 #define TFT_BL 21
-#define TFT_HZ 40000000
+#define TFT_HZ 80000000   // tested error-free at 80 MHz on this wiring; tftPush re-wakes the panel if it ever glitches
 
 static void tftCmd(uint8_t c, const uint8_t *d = nullptr, int n = 0) { digitalWrite(TFT_DC, 0); digitalWrite(TFT_CS, 0); SPI.write(c); digitalWrite(TFT_DC, 1); if (n) SPI.writeBytes(d, n); digitalWrite(TFT_CS, 1); }
 #define TC(c, ...) do { const uint8_t a[] = {__VA_ARGS__}; tftCmd(c, a, sizeof a); } while (0)
@@ -37,6 +37,7 @@ static void tftPush(const uint8_t *buf) {
 // Sends frames from the other CPU core, so drawing the next frame overlaps with sending this one.
 static uint8_t *front_; static SemaphoreHandle_t ready_, free_;
 static void tftTask(void *) { for (;;) { xSemaphoreTake(ready_, portMAX_DELAY); tftPush(front_); xSemaphoreGive(free_); } }
+static uint32_t pushWaitUs;
 static void tftPushAsync(const uint8_t *buf) {
   if (!front_) { front_ = (uint8_t *)ps_malloc(320 * 240 * 2); ready_ = xSemaphoreCreateBinary(); free_ = xSemaphoreCreateBinary(); xSemaphoreGive(free_); xTaskCreatePinnedToCore(tftTask, "tft", 4096, NULL, 2, NULL, 0); }
-  xSemaphoreTake(free_, portMAX_DELAY); memcpy(front_, buf, 320 * 240 * 2); xSemaphoreGive(ready_); }
+  uint32_t w0 = micros(); xSemaphoreTake(free_, portMAX_DELAY); pushWaitUs = micros() - w0; memcpy(front_, buf, 320 * 240 * 2); xSemaphoreGive(ready_); }
