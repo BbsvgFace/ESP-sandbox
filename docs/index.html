@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<title>Desk Pet</title>
+<style>
+:root{--bg:#05070d;--panel:#10182b;--line:#22304d;--text:#eef4ff;--dim:#9aa8c7;--eye:#35dfff;--me:#2c6bff}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:17px/1.45 system-ui,sans-serif;display:flex;flex-direction:column;max-width:560px;margin:auto;padding:env(safe-area-inset-top) 16px calc(12px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:14px;padding:14px 0}
+.eyes{display:flex;gap:8px}
+.eyes i{width:22px;height:26px;border-radius:7px;background:var(--line);transition:background .3s;animation:blink 4.5s infinite}
+.on .eyes i{background:var(--eye)}
+@keyframes blink{0%,95%,100%{transform:scaleY(1)}97.5%{transform:scaleY(.08)}}
+h1{font-size:19px;margin:0}
+#status{color:var(--dim);font-size:14px;margin:0}
+header div:nth-child(2){flex:1;min-width:0}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:10px 16px;min-height:44px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--eye);outline-offset:2px}
+#connect{background:var(--me);border-color:var(--me);font-weight:600}
+.on #connect{background:var(--panel);border-color:var(--line);font-weight:400}
+#chat{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:8px 0;min-height:120px}
+#chat p{margin:0;max-width:82%;padding:9px 14px;border-radius:18px;overflow-wrap:anywhere}
+.pet{align-self:flex-start;background:var(--text);color:#10182b;border-bottom-left-radius:5px!important}
+.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:5px!important}
+.me.live{opacity:.65}
+.note{align-self:center;color:var(--dim);font-size:15px;text-align:center;max-width:95%!important}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 0;scrollbar-width:none}
+.chips button{white-space:nowrap;font-size:15px;padding:8px 14px}
+#talk{width:100%;padding:18px;font-size:19px;font-weight:600;border-radius:18px;background:var(--eye);border-color:var(--eye);color:#04222a}
+#talk[aria-pressed=true]{background:#ff6fa5;border-color:#ff6fa5;color:#32000f;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px #ff6fa533}}
+form{display:flex;gap:8px;margin-top:10px}
+input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyes" aria-hidden="true"><i></i><i></i></div>
+  <div><h1>Desk Pet</h1><p id="status" role="status">Not connected</p></div>
+  <button id="connect">Connect</button>
+</header>
+<main id="chat" aria-live="polite"></main>
+<div class="chips" id="chips"></div>
+<button id="talk" aria-pressed="false" disabled>Tap to talk</button>
+<form id="form"><input id="text" maxlength="200" placeholder="Or type here" aria-label="Message" autocomplete="off" disabled><button disabled>Send</button></form>
+<script>
+const UART='6e400001-b5a3-f393-e0a9-e50e24dcca9e', RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const $=id=>document.getElementById(id), chat=$('chat'), talk=$('talk');
+let device, rx, queue=Promise.resolve(), leaving=false;
+
+function bubble(text,who){const p=document.createElement('p');p.className=who;p.textContent=text;chat.append(p);while(chat.children.length>100)chat.firstChild.remove();chat.scrollTop=chat.scrollHeight;return p}
+function ui(on,msg){document.body.classList.toggle('on',on);$('status').textContent=msg;$('connect').textContent=on?'Disconnect':'Connect';$('connect').disabled=false;
+  talk.disabled=!on||!Speech;for(const e of $('form').elements)e.disabled=!on;for(const b of $('chips').children)b.disabled=!on}
+
+// One write at a time, in 20-byte pieces, so it works with every phone.
+function send(line){const bytes=new TextEncoder().encode(line.replace(/[‘’]/g,"'").replace(/\s+/g,' ').slice(0,230)+'\n');
+  queue=queue.then(async()=>{for(let i=0;i<bytes.length&&rx;i+=20)await rx.writeValueWithResponse(bytes.slice(i,i+20))}).catch(()=>{});return queue}
+function say(text){text=text.trim();if(!text||!rx)return;bubble(text,'me');send(text)}
+
+async function open(){
+  const s=await (await device.gatt.connect()).getPrimaryService(UART);
+  const tx=await s.getCharacteristic(TX);let buf='';const dec=new TextDecoder();
+  await tx.startNotifications();
+  tx.addEventListener('characteristicvaluechanged',e=>{buf+=dec.decode(e.target.value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){const l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l)bubble(l,'pet')}});
+  rx=await s.getCharacteristic(RX);
+  send(`@time ${Math.floor(Date.now()/1000)} ${-new Date().getTimezoneOffset()}`);
+  ui(true,'Connected to '+(device.name||'your pet'));
+}
+async function lost(){rx=null;stopTalk();if(leaving)return ui(false,'Not connected');
+  for(let i=1;i<=4;i++){ui(false,`Lost the pet, reconnecting (${i}/4)`);await new Promise(r=>setTimeout(r,i*1500));try{return await open()}catch{}}
+  ui(false,'Not connected')}
+$('connect').onclick=async()=>{
+  if(rx){leaving=true;device.gatt.disconnect();return}
+  if(!navigator.bluetooth)return;
+  leaving=false;$('connect').disabled=true;
+  try{const d=await navigator.bluetooth.requestDevice({filters:[{services:[UART]},{name:'DeskPet'}],optionalServices:[UART]});
+    if(d!==device){device=d;d.addEventListener('gattserverdisconnected',lost)}$('status').textContent='Connecting';await open()}
+  catch(e){ui(false,e.name==='NotFoundError'?'No pet chosen':'Could not connect. Is the pet switched on and nearby?')}};
+
+// Speech to text, done by the browser
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;let rec,live;
+function stopTalk(){if(rec)rec.stop()}
+talk.onclick=()=>{
+  if(rec)return rec.stop();
+  rec=new Speech();rec.lang=/^en/i.test(navigator.language)?navigator.language:'en-US';rec.interimResults=true;let last=0,final='';
+  rec.onstart=()=>{talk.setAttribute('aria-pressed','true');talk.textContent='Listening, tap to stop';send('@listen 1')};
+  rec.onresult=e=>{const t=[...e.results].map(r=>r[0].transcript).join('');live??=bubble('','me live');live.textContent=t;chat.scrollTop=chat.scrollHeight;
+    if(e.results[e.results.length-1].isFinal)final=t;else if(Date.now()-last>350){last=Date.now();send('@hear '+t)}};
+  rec.onerror=e=>{const m={'not-allowed':'Allow the microphone for this page, then try again.','no-speech':"I didn't hear anything.",'network':'Speech recognition needs an internet connection.'}[e.error];if(m)bubble(m,'note')};
+  rec.onend=()=>{rec=null;const t=final||live?.textContent||'';live?.remove();live=null;talk.setAttribute('aria-pressed','false');talk.textContent='Tap to talk';if(t)say(t);else send('@listen 0')};
+  rec.start()};
+
+$('form').onsubmit=e=>{e.preventDefault();say($('text').value);$('text').value=''};
+for(const [label,text] of [['Feed','Have a snack'],['Play','Let\'s play'],['Joke','Tell me a joke'],['How are you?','How are you?'],['5 min timer','Set a timer for 5 minutes'],['Good night','Good night'],['Wake up','Wake up'],['Play Doom','Play Doom']]){const b=document.createElement('button');b.textContent=label;b.disabled=true;b.onclick=()=>say(text);$('chips').append(b)}
+if(!navigator.bluetooth){$('connect').disabled=true;$('status').textContent='No Bluetooth in this browser';
+  bubble(/iPhone|iPad/.test(navigator.userAgent)?'Safari and Chrome on iPhone can\'t use Bluetooth from a web page. Open this page in the free "Bluefy" browser instead.':'Open this page in Chrome on Android, or Chrome or Edge on a computer. It has to be an https address.','note')}
+else{bubble('Switch on your pet, then tap Connect and choose DeskPet.','note');if(!Speech)bubble("This browser can't turn speech into text. Use the microphone key on your keyboard instead.",'note')}
+</script>
+</body>
+</html>

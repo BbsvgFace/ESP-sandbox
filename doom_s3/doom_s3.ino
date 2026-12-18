@@ -3,6 +3,7 @@
 #include <SPI.h>
 #include <LittleFS.h>
 #include "esp_partition.h"
+#include "esp_ota_ops.h"
 
 // ---- wiring
 #define TFT_CS 15
@@ -95,6 +96,7 @@ extern "C" void s3_poll_input(void){
   // an axis must read the same twice in a row
   static int px,py; int x=axis(JOY_X),y=axis(JOY_Y); if(x==px) jx=x; if(y==py) jy=y; px=x; py=y;
   jb=!digitalRead(JOY_SW); bool menuBtn=!digitalRead(BTN_MENU);
+  static uint32_t held; if(!menuBtn) held=t; else if(t-held>2000) ESP.restart();   // hold BOOT for 2 s: back to the desk pet
   int X=JOY_INVERT_X?-jx:jx, Y=JOY_INVERT_Y?-jy:jy;
   while(Serial.available()){ int c=Serial.read(), k=-1; switch(c){case'a':k=LEFT_;break;case'd':k=RIGHT_;break;case'w':k=UP_;break;case's':k=DOWN_;break;case'f':k=FIRE_;break;case' ':k=USE_;break;case'e':k=ENTER_;break;case'q':k=ESC_;break;case'P':dump();break;} if(k>=0) keys[k].until=t+150; }
   keys[LEFT_].want=X<0; keys[RIGHT_].want=X>0; keys[UP_].want=Y<0; keys[DOWN_].want=Y>0;
@@ -108,7 +110,10 @@ static void doomTask(void*){
   static char*av[]={(char*)"doom",(char*)"-iwad",(char*)"doom1.wad",(char*)"-config",(char*)"/fs/default.cfg",(char*)"-extraconfig",(char*)"/fs/extra.cfg",(char*)"-savedir",(char*)"/fs",nullptr};
   myargc=9; myargv=av; s3_alloc(); D_DoomMain(); vTaskDelete(NULL);
 }
+// If the desk pet is installed next to Doom, the next reset goes back to it.
+static void nextBootIsPet(){ const esp_partition_t*p=esp_partition_find_first(ESP_PARTITION_TYPE_APP,ESP_PARTITION_SUBTYPE_APP_OTA_0,NULL); if(p&&p!=esp_ota_get_running_partition()) esp_ota_set_boot_partition(p); }
 void setup(){
+  nextBootIsPet();
   Serial.begin(115200); Serial.setTxTimeoutMs(20); delay(300);
   pinMode(JOY_SW,INPUT_PULLUP); pinMode(BTN_MENU,INPUT_PULLUP);
   if(!LittleFS.begin(true,"/fs",5,"spiffs")) Serial.println("no save storage");
