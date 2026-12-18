@@ -35,6 +35,7 @@ static void onLine(const char *s) {
     else if (!strncmp(s, "@hear ", 6)) { if (hearing) { heard = s + 6; chatUntil = moodUntil = millis() + 15000; } }
     else if (!strncmp(s, "@look ", 6)) { int i = findName(LOOKS, String(s + 6)); if (i >= 0) { pet.look = i; pet.save(); respond({String("New eyes: ") + LOOKS[i].name + "!", LOVE, NOTHING}); } }
     else if (!strncmp(s, "@pupil ", 7)) { int i = findName(PUPILS, String(s + 7)); if (i >= 0) { pet.pupil = i; pet.save(); respond({String(PUPILS[i].name) + " pupils! How do I look?", LOVE, NOTHING}); } }
+    else if (!strcmp(s, "@scan")) { int n = netScan(); String r = "@nets"; for (int i = 0; i < n && r.length() < 220; i++) if (WiFi.SSID(i).length() && r.indexOf("\t" + WiFi.SSID(i) + "\t") < 0 && !(r + "\t").endsWith("\t" + WiFi.SSID(i) + "\t")) r += "\t" + WiFi.SSID(i); WiFi.scanDelete(); linkSay(r); }   // for the phone page network list
     else if (!strcmp(s, "@net")) { String r = netReport(); Serial.println(r); respond({r, CURIOUS, NOTHING}); }
     else if (!strcmp(s, "@wifi forget")) { netForget(); respond({"Okay, I forgot the Wi-Fi.", NORMAL, NOTHING}); }
     else if (!strncmp(s, "@wifi ", 6)) { const char *tab = strchr(s + 6, '\t'); if (tab && tab > s + 6) { netSetWifi(String(s + 6).substring(0, tab - s - 6), String(tab + 1)); respond({"Joining " + String(s + 6).substring(0, tab - s - 6) + "...", THINKING, NOTHING}); } }

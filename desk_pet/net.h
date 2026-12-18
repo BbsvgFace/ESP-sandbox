@@ -10,6 +10,7 @@ static Preferences netStore; static String wifiSsid, wifiPass; static float lat 
 static volatile int netEvent;          // 1 connected, 2 wrong password / not found, 3 first weather, read by the main loop
 static volatile bool wxFresh;          // weather was just updated
 static uint32_t wxAt; static SemaphoreHandle_t netMx;   // guards wifiSsid/wifiPass between the two tasks
+static volatile bool netScanning;  // pauses joining so the radio is free to scan
 static volatile int netReason;      // why the last attempt failed (Wi-Fi disconnect reason code)
 
 static bool fetchWeather() {
@@ -28,11 +29,11 @@ static bool fetchWeather() {
 static void netTask(void *) {
   bool timeSet = false; uint32_t tries = 0;
   for (;;) {
-    if (!wifiSsid.length()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+    if (!wifiSsid.length() || netScanning) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
     if (WiFi.status() != WL_CONNECTED) {
       xSemaphoreTake(netMx, portMAX_DELAY); String s = wifiSsid, p = wifiPass; xSemaphoreGive(netMx); if (!s.length()) continue;
       netReason = 0; WiFi.mode(WIFI_STA); WiFi.begin(s.c_str(), p.c_str()); uint32_t t0 = millis();   // keep the first failure reason; our own retries add others
-      while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) vTaskDelay(pdMS_TO_TICKS(250));
+      while (WiFi.status() != WL_CONNECTED && !netScanning && millis() - t0 < 15000) vTaskDelay(pdMS_TO_TICKS(250));
       if (WiFi.status() != WL_CONNECTED) { if (tries++ == 0) netEvent = 2; WiFi.disconnect(); vTaskDelay(pdMS_TO_TICKS(min<uint32_t>(300000, 20000 * tries))); continue; }
       tries = 0; netEvent = 1; Serial.printf("Wi-Fi connected, %s\n", WiFi.localIP().toString().c_str());
       configTime(0, 0, "pool.ntp.org", "time.google.com"); timeSet = false; }
@@ -48,6 +49,7 @@ static void netSetWifi(const String &ssid, const String &pass) { netStore.putStr
 static void netForget() { netStore.remove("ssid"); netStore.remove("pass"); xSemaphoreTake(netMx, portMAX_DELAY); wifiSsid = ""; wifiPass = ""; xSemaphoreGive(netMx); WiFi.disconnect(true); }
 static void netSetLoc(float a, float b) { lat = a; lon = b; netStore.putFloat("lat", a); netStore.putFloat("lon", b); pet.wx = false; }
 static bool netUp() { return WiFi.status() == WL_CONNECTED; }
+static int netScan();
 // What went wrong, in words, from the Wi-Fi disconnect reason
 static String netWhy() {
   int r = netReason;
@@ -57,5 +59,10 @@ static String netWhy() {
 // "@net": status, and the networks the board can see. Never prints the password.
 static String netReport() {
   String s = "Wi-Fi: " + String(netUp() ? "connected to " + wifiSsid + ", " + WiFi.localIP().toString() : wifiSsid.length() ? "not connected to " + wifiSsid + " (last reason " + String(netReason) + ")" : "not set up");
-  int n = WiFi.scanNetworks(); s += ". I can see " + String(max(n, 0)) + " networks"; for (int i = 0; i < n && i < 8; i++) s += (i ? ", " : ": ") + WiFi.SSID(i) + " (" + String(WiFi.RSSI(i)) + " dBm)";
+  int n = netScan(); s += ". I can see " + String(max(n, 0)) + " networks"; for (int i = 0; i < n && i < 8; i++) s += (i ? ", " : ": ") + WiFi.SSID(i) + " (" + String(WiFi.RSSI(i)) + " dBm)";
   WiFi.scanDelete(); return s; }
+// Scans for networks. Joining attempts pause meanwhile, because the radio can't scan while it is joining.
+static int netScan() {
+  netScanning = true; if (!netUp()) { WiFi.disconnect(); vTaskDelay(pdMS_TO_TICKS(300)); }
+  int n = WiFi.scanNetworks(); if (n < 0) { vTaskDelay(pdMS_TO_TICKS(500)); n = WiFi.scanNetworks(); }
+  netScanning = false; return max(n, 0); }
