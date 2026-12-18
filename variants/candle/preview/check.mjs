@@ -56,6 +56,19 @@ for(const [name,a,b] of palettes){
   }
 }
 console.log('Verified '+palettes.length+' color pairs in all four shapes.');
+for(let mood=0;mood<11;mood++){
+  const expected=[1,4,7,8,10].includes(mood);
+  for(const flags of [0,1,4]) {
+    const on=create(),off=create();
+    for(const t of [0,900,1610]) {
+      const a=on(t,mood,0,flags,0,0), b=off(t,mood,0,flags|32,0,0);
+      const differs=a.some((color,i)=>color!==b[i]);
+      if(t!==1610)assert.equal(differs,expected && flags===0 && t===900);
+    }
+    assert.deepEqual(on(1700,0,0,0,0,0),off(1700,0,0,0,0,0));
+  }
+}
+console.log('Checked mood accents, effects off, chat, game cues and return to idle.');
 for(let s=0;s<4;s++){
   const idle=create();
   for(let ms=0;ms<=41000;ms+=40){
@@ -84,7 +97,9 @@ if(process.argv.includes('--sheet')) {
   bmp.writeUInt32LE(40,14); bmp.writeUInt32LE(w,18); bmp.writeInt32LE(-h,22);
   bmp.writeUInt16LE(1,26); bmp.writeUInt16LE(24,28);
   for(let m=0;m<12;m++) {
-    const p=create()(0,m%11,0,m==11?1:0,0,0);
+    const show=create();
+    show(0,m%11,0,m==11?1:0,0,0);
+    const p=show(930,m%11,0,m==11?1:0,0,0);
     for(let i=0;i<p.length;i++) {
       const v=p[i]>>8|(p[i]&255)<<8;
       const j=54+3*((240*(m/3|0)+(i/320|0))*w+320*(m%3)+i%320);

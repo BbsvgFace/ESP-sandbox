@@ -4,8 +4,9 @@ Open [preview.html](preview.html) locally after downloading it. Select **Play Se
 
 ## Vector artwork
 
-- **Save SVG** captures the displayed pose, including mid-blink or chat placement. Pause to hold a pose. The exported SVG has a separate black background, two eye groups and clipped pupil paths. Remove the background rectangle for transparency.
-- **Save idle loop** exports the 40.9 s idle motion using your selected palette and pupil. Open it in a browser that supports SVG animation. The SVG uses declarative path and opacity animation without embedded images, scripts or external files. Some design tools import only the first frame.
+- **✦ Effects** is on by default. Happy twinkles, Love blushes as hearts float up, Sad sheds a tear, Asleep blows bubbles and Thinking pulses three dots. Toggle it off for plain eyes. The other six expressions and the Seaglass replay keep their original motion.
+- **Save SVG** captures the displayed pose, including visible effects, mid-blink or chat placement. Pause to hold a pose. Remove the black background rectangle for transparency.
+- **Save loop** uses your selected expression, palette, pupil and effects setting. Idle runs for 40.9 seconds and the other moods loop for 4.8 seconds at full size. Open the SVG in a browser to see the animation. Some design tools import only the first frame.
 - **Expand** fills the browser window and keeps the 4:3 viewBox centered. Press Escape or Close to return. The preview uses the full palette colors. The ESP screen remains limited to 320 × 240 RGB565 and uses the existing antialiased rasterizer.
 - For a custom vector renderer, call `eyes.paths(now, state, paint)` once per frame. The callback receives `(const candle::Outline& eye, const candle::Outline& pupil, float opacity)` for the left eye and then the right. Each outline starts at point 0 and uses cubic segments through points 1–3, 4–6, 7–9 and 10–11–0. Clip each pupil to its own outline. The opacity applies only to the pupil.
 
@@ -23,7 +24,8 @@ arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM
 - The script generates `build/candle_pet/candle_pet.ino` with the original sketch logic and a separate `build/candle_phone/index.html` with 14 swatches. Those generated folders are disposable. Re-run the script after changes. The normal repo flash script still targets the original pet.
 - Use `@look seaglass` to select the new white and green palette. The replay changes shapes only in the preview. Firmware keeps the user's selected pupil shape across the entire motion sequence.
 - To try a color using the existing BLE text protocol, send `@look junebug`. To return to the linked combination send `@look candle` and `@pupil round` on separate lines. Other pupil commands are `cat`, `acorn` and `dot`. The original eight color indices are preserved. An existing saved look wins on boot. A fresh installation defaults to Candle.
-- The preview is eyes only. The alternate sketch keeps the original clock, status and chat overlays. Weather data is untouched. The original face's weather particles, tear drops, hearts and status glyphs are omitted so expressions read through eye movement. For the chat pose the preview shows the eye placement without drawing a conversation.
+- The alternate sketch keeps the original clock, status and chat overlays. Weather data is untouched. The preview shows the chat eye placement without drawing a conversation.
+- `eyes.draw` includes the new effects automatically. Set `state.effects = false` to disable them. Chat and game steering suppress them automatically. For a custom renderer, call `eyes.accents(paint)` immediately after `eyes.paths`. The callback receives `(const candle::Outline& path, uint32_t rgb, float alpha)` for up to four marks. Composite them over the eyes in order using 24-bit RGB and opacity from 0 to 1.
 - Keep one `candle::Face` in static storage. Its coverage buffer uses about 5 KiB. Call `draw` once per frame with a writable 320 × 240 buffer. It clears the frame to black and writes big-endian RGB565 for the existing LovyanGFX sprite and `tftPushAsync`. Draw any foreground overlays afterward. No per-frame heap allocations or delays are required.
 - `candle::Input` accepts 24-bit RGB for `shell` and `light`. Set `follow` for interactive idle tracking with natural blinks. Game gaze uses `steer` to suppress blinks. Both use `x` and `y` clamped to ±1, positive right and down. The adapter leaves `follow` off until an integration supplies coordinates. Use `chat` for the left-side layout and `talking` for a gentle pulse.
 
@@ -80,4 +82,6 @@ node variants/candle/preview/embed.mjs
 node variants/candle/preview/export.mjs
 ```
 
-The export script writes every palette and shape as editable stills to `build/svg/poses`, plus eight Candle and Seaglass animations to `build/svg/loops`. Edit `preview/vector.mjs` and run `embed.mjs` to refresh the inline preview code. Use `node variants/candle/preview/check.mjs --sheet` to save all eleven poses and the chat position in `build/sheet.bmp`. The checks exercise the actual RGB565 data, including clock rollover, gaze direction, blink timing and frame bounds.
+The export script writes every palette and shape as editable stills to `build/svg/poses`, plus eight Candle and Seaglass idle animations to `build/svg/loops`. Open `build/svg/Expressions.svg` for all five animated effects or use the individual Candle loops in `build/svg/expressions`.
+
+Edit `preview/vector.mjs` and run `embed.mjs` to refresh the inline preview code. Use `node variants/candle/preview/check.mjs --sheet` to save all eleven poses and the chat position in `build/sheet.bmp`. The checks exercise the actual RGB565 data, including clock rollover, gaze direction, blink timing and frame bounds.

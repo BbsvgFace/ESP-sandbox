@@ -19,6 +19,7 @@ struct Input {
   bool chat = false, talking = false, steer = false, follow = false;
   float x = 0, y = 0; // normalized, positive down and right
   uint32_t shell = 0x96394A, light = 0xF8FBBA;
+  bool effects = true;
 };
 
 inline float mix(float a, float b, float t) { return a + (b-a)*t; }
@@ -67,6 +68,19 @@ constexpr Outline stern = {{
 constexpr Outline roundPupil = {{
   {-1,0},{-1,-.55f},{-.56f,-1},{0,-1},{.58f,-1},{1,-.52f},{1,.07f},
   {1,.54f},{.49f,1},{.04f,1},{-.45f,1},{-1,.55f}
+}};
+// Monotone upper and lower edges for the same antialiased rasterizer as the eyes.
+constexpr Outline sparkle = {{
+  {-1,0},{-.24f,-.12f},{-.12f,-.25f},{0,-1},{.12f,-.25f},{.24f,-.12f},{1,0},
+  {.24f,.12f},{.12f,.25f},{0,1},{-.12f,.25f},{-.24f,.12f}
+}};
+constexpr Outline heart = {{
+  {-1,-.35f},{-1,-1.06f},{-.31f,-1.15f},{0,-.56f},{.31f,-1.15f},{1,-1.06f},{1,-.35f},
+  {1,.16f},{.43f,.67f},{0,1},{-.43f,.67f},{-1,.16f}
+}};
+constexpr Outline tear = {{
+  {-1,.34f},{-1,-.1f},{-.32f,-.7f},{0,-1},{.32f,-.7f},{1,-.1f},{1,.34f},
+  {1,.76f},{.55f,1},{0,1},{-.55f,1},{-1,.76f}
 }};
 inline Point blend(Point a, Point b, float t) { return {mix(a.x,b.x,t),mix(a.y,b.y,t)}; }
 struct Pose {
@@ -134,8 +148,9 @@ class Raster {
     return b>a?b-a:0;
   }
 public:
+  template<bool overlay=false>
   void paint(uint16_t* buf,const Outline& eye,const Outline& pupil,
-             Color body,Color dot,float visible) {
+             Color body,Color dot,float visible,float opacity=1) {
     float l=eye.p[0].x, r=eye.p[6].x;
     if (r<l) { float tmp=l;l=r;r=tmp; }
     start=int(clamp(l,0,320));
@@ -165,7 +180,7 @@ public:
       if(hi>3840) hi=3840;
       for(int y=lo/16*16;y<hi;y+=16) {
         uint16_t& out=buf[(y/16)*320+start+i];
-        if(y>=innerTop && y+16<=innerBottom) {
+        if(!overlay && y>=innerTop && y+16<=innerBottom) {
           if(y>=pHi || y+16<=pLo) { out=ink; continue; }
           if(y>=pTop && y+16<=pBottom && alpha==64) { out=glow; continue; }
         }
@@ -173,9 +188,21 @@ public:
         for(int j=0;j<N;j++) {
           Span a=c.eye[j],b=c.pupil[j];
           coverage+=overlap(a,y);
+          if(overlay) continue;
           if(b.top<a.top) b.top=a.top;
           if(b.bottom>a.bottom) b.bottom=a.bottom;
           bright+=overlap(b,y);
+        }
+        // Only small accents need source-over compositing on the existing eyes.
+        if(overlay) {
+          int a=int(coverage*opacity+.5f);
+          if(!a) continue;
+          uint16_t old=__builtin_bswap16(out);
+          int r=old>>11,g=(old>>5)&63,b=old&31;
+          out=Color::pack((body.r*a+((r<<3)|(r>>2))*(64-a)+32)>>6,
+                          (body.g*a+((g<<2)|(g>>4))*(64-a)+32)>>6,
+                          (body.b*a+((b<<3)|(b>>2))*(64-a)+32)>>6);
+          continue;
         }
         bright=(bright*alpha+32)>>6;
         int base=coverage-bright;
@@ -190,6 +217,8 @@ public:
 class Face {
   Pose p;
   Raster raster;
+  Mood accentMood=Rest;
+  uint32_t accentStart=0;
   uint32_t previous=0, age=0, seed=0xa8e571u;
   uint32_t lookAt=1150, blinkAt=5800, blinkStart=0;
   bool started=false, blinking=false, twice=false;
@@ -387,6 +416,8 @@ public:
     uint32_t dt=started ? ms-previous : 0;
     previous=ms;
     age+=dt;
+    const Mood effect=in.effects && !in.chat && !in.steer ? in.mood : Rest;
+    if(accentMood!=effect) { accentMood=effect; accentStart=age; }
     float t=(age%200000u)*.001f;
     Pose goal=target(in,t);
     if(!started) { p=goal; started=true; }
@@ -396,10 +427,83 @@ public:
     eye(paint,t,k,1);
     eye(paint,t,k,-1);
   }
+  // Call immediately after paths(). Emits at most four small, independent
+  // outlines. The clock starts on expression entry, including after chat.
+  template<class Paint>
+  void accents(Paint paint) const {
+    if(accentMood==Rest) return;
+    const uint32_t elapsed=age-accentStart;
+    const float fade=ease((float(elapsed)-85)/230);
+    const float phase=(elapsed%3000u)/3000.f;
+    const float wave=6.2831853f*phase;
+    auto mark=[&](const Outline& shape,float x,float y,float w,float h,
+                  uint32_t color,float alpha,float lean=0.f) {
+      Outline path;
+      for(int i=0;i<12;i++) {
+        const Point v=shape.p[i];
+        path.p[i]={x+w*v.x,y+h*v.y+w*v.x*lean};
+      }
+      paint(path,color,fade*alpha);
+    };
+    switch(accentMood) {
+      case Happy:
+        for(int i=0;i<3;i++) {
+          float pulse=.5f+.5f*sinf(2*wave-2.1f*i);
+          float r=(i==2?5.f:9.f)*(.45f+.55f*pulse);
+          mark(sparkle,i==0?43:i==1?271:287,(i==0?86:i==1?80:95)-4*pulse,
+               r,1.23f*r,0xFFDF86,.3f+.7f*pulse);
+        }
+        break;
+      case Love: {
+        float pulse=.5f+.5f*sinf(2*wave);
+        for(int i=0;i<2;i++) {
+          int side=i?1:-1;
+          mark(roundPupil,160+side*103,192+2*pulse,12+pulse,3.6f,0xFF7692,.54f+.14f*pulse);
+          float u=((elapsed+(i?0:610))%2400u)/2400.f;
+          float a=ease(u/.18f)*(1-ease((u-.63f)/.35f));
+          float r=(i?10.f:7.f)*(.6f+.4f*a);
+          mark(heart,160+side*(99+5*sinf(u*5)),65-36*u,r,r,
+               i?0xFF789B:0xFFB0C1,.95f*a,side*.23f);
+        }
+        break;
+      }
+      case Sad: {
+        float grow=ease(phase/.27f);
+        float fall=clamp((phase-.34f)/.38f,0,1);
+        float alpha=grow*(1-ease((phase-.54f)/.18f));
+        float x=53-2*fall,y=182+5*grow+26*fall*fall;
+        mark(tear,x,y,5.4f*grow,(7+2*fall)*grow,0x76C8FF,.92f*alpha);
+        mark(roundPupil,x-1.6f,y+1.4f,1.1f,1.6f,0xD6F5FF,alpha);
+        break;
+      }
+      case Asleep:
+        for(int i=0;i<2;i++) {
+          float u=((elapsed+i*1500u)%3000u)/3000.f;
+          float a=ease(u/.19f)*(1-ease((u-.64f)/.36f));
+          float x=252+22*u+4*sinf(6.2831853f*u),y=137-59*u,r=3+5.5f*u;
+          mark(roundPupil,x,y,r,r,0xBBC4FF,.88f*a);
+          mark(roundPupil,x,y,r-1.8f,r-1.8f,0,1);
+        }
+        break;
+      case Thinking:
+        for(int i=0;i<3;i++) {
+          float a=ease(.5f+.5f*sinf(2*wave-i*1.3f));
+          float r=2.65f+1.15f*a;
+          mark(roundPupil,239+i*15,66-5*a,r,r,0xCEC3FF,.4f+.55f*a);
+        }
+        break;
+      default: break;
+    }
+  }
   void draw(uint16_t* buf,uint32_t ms,const Input& in) {
     for(int i=0;i<320*240;i++) buf[i]=0;
     paths(ms,in,[&](const Outline& body,const Outline& pupil,float visible){
       raster.paint(buf,body,pupil,Color(in.shell),Color(in.light),visible);
+    });
+    accents([&](const Outline& path,uint32_t rgb,float alpha){
+      if(alpha<.005f) return;
+      Color c(rgb);
+      raster.paint<true>(buf,path,path,c,c,0,alpha);
     });
   }
 };
