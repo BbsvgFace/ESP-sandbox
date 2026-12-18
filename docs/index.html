@@ -62,7 +62,9 @@ dialog input{width:100%}
   <h2 id="st">Eye colour</h2><div class="row" id="looks"></div>
   <h2>Pupils</h2><div class="row" id="pupils"></div>
   <h2>Wi-Fi, for internet time and weather</h2>
-  <form id="wifi"><label for="ssid">Network name</label><input id="ssid" list="nets" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="32" required><datalist id="nets"></datalist>
+  <p class="warn" id="netnote">Muffin is looking for networks…</p>
+  <div class="row" id="netlist" role="group" aria-label="Networks Muffin can see"></div>
+  <form id="wifi"><label for="ssid">Network name (tap one above, or type it)</label><input id="ssid" name="pet-network" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="32" required>
   <label for="pass">Password</label><input id="pass" type="password" autocomplete="off" maxlength="63">
   <div class="row" style="margin-top:10px"><button>Join Wi-Fi</button><button type="button" id="forget">Forget Wi-Fi</button></div></form>
   <p class="warn">Bluetooth to the pet isn't encrypted, so someone very close by could read the password while you send it. It is stored only on the pet.</p>
@@ -92,7 +94,7 @@ async function open(){
   const s=await (await device.gatt.connect()).getPrimaryService(UART);
   const tx=await s.getCharacteristic(TX);let buf='';const dec=new TextDecoder();
   await tx.startNotifications();
-  tx.addEventListener('characteristicvaluechanged',e=>{buf+=dec.decode(e.target.value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){const l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l.startsWith('@nets')){$('nets').replaceChildren(...l.slice(6).split('\t').filter(Boolean).map(n=>{const o=document.createElement('option');o.value=n;return o}))}else if(l)bubble(l,'pet')}});
+  tx.addEventListener('characteristicvaluechanged',e=>{buf+=dec.decode(e.target.value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){const l=buf.slice(0,i).trim();buf=buf.slice(i+1);if(l.startsWith('@nets'))showNets(l.slice(5).split('\t').map(s=>s.trim()).filter(Boolean));else if(l)bubble(l,'pet')}});
   rx=await s.getCharacteristic(RX);
   send(`@time ${Math.floor(Date.now()/1000)} ${-new Date().getTimezoneOffset()}`);
   ui(true,'Connected to '+(device.name||'your pet'));
@@ -132,7 +134,11 @@ for(const [n,w,p] of LOOKS){const b=el('button','sw');b.setAttribute('aria-label
 for(const [n,w,h] of PUPILS){const b=el('button','pu');b.setAttribute('aria-pressed','false');
   b.append(el('span','',`display:inline-block;width:${w}px;height:${h}px;border-radius:50%;background:var(--eye);margin-right:8px;vertical-align:middle`),n);
   b.onclick=()=>{pick($('pupils'),b);send('@pupil '+n)};$('pupils').append(b)}
-$('gear').onclick=()=>{$('settings').showModal();send('@scan')};$('close').onclick=()=>$('settings').close();
+// The pet scans for Wi-Fi when settings open; each network it can see becomes a button
+function showNets(list){$('netnote').textContent=list.length?'Networks Muffin can see (2.4 GHz only). Tap yours:':'Muffin can\'t see any networks. Is your hotspot on and set to 2.4 GHz?';
+  $('netlist').replaceChildren(...list.map(n=>{const b=el('button','pu');b.type='button';b.textContent=n;b.setAttribute('aria-pressed','false');
+    b.onclick=()=>{$('ssid').value=n;pick($('netlist'),b);$('pass').focus()};return b}))}
+$('gear').onclick=()=>{$('netnote').textContent='Muffin is looking for networks…';$('netlist').replaceChildren();$('settings').showModal();send('@scan')};$('close').onclick=()=>$('settings').close();
 $('wifi').onsubmit=e=>{e.preventDefault();const s=$('ssid').value.trim(),p=$('pass').value;if(!s)return;
   if(/[^\x20-\x7e]/.test(s+p)){alert('Sorry, the pet can only use plain letters, numbers and symbols in the Wi-Fi name and password.');return}
   send('@wifi '+s+'\t'+p,true);$('pass').value='';$('settings').close()};
