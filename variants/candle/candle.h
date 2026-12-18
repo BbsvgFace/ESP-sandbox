@@ -323,7 +323,8 @@ class Face {
     }
     return a;
   }
-  void eye(uint16_t* buf,const Input& in,float t,float close,int dir) {
+  template<class Paint>
+  void eye(Paint& paint,float t,float close,int dir) {
     float s=scale(), size=s*(1-dir*p.squish);
     float cx=mix(160,53,p.chat)-dir*68*s+14*p.gx*p.steer*s;
     float cy=mix(132,111,p.chat)+s*(p.lift+3*sinf(t*3.141593f)-dir*68*p.roll-8*p.wide);
@@ -375,13 +376,14 @@ class Face {
         pupil.p[i]=blend(pupil.p[i],dotKey,weight);
       }
     }
-    raster.paint(buf,body,pupil,Color(in.shell),Color(in.light),
-                 (1-ease((closed-.69f)/.16f))*(1-ease(p.smile/.8f)));
+    paint(body,pupil,(1-ease((closed-.69f)/.16f))*(1-ease(p.smile/.8f)));
   }
 public:
   float scale() const { return mix(1,.355f,p.chat); }
   // Pauses and millis() wrap are safe. Keep one instance alive across frames.
-  void draw(uint16_t* buf,uint32_t ms,const Input& in) {
+  // Emit left then right. Each outline is a closed chain of four cubic Beziers.
+  template<class Paint>
+  void paths(uint32_t ms,const Input& in,Paint paint) {
     uint32_t dt=started ? ms-previous : 0;
     previous=ms;
     age+=dt;
@@ -391,9 +393,14 @@ public:
     else p.follow(goal,float(dt>500?500:dt));
     float k=mix(blink(),recordedBlink(age%period),p.track);
     if(in.steer) k=0;
+    eye(paint,t,k,1);
+    eye(paint,t,k,-1);
+  }
+  void draw(uint16_t* buf,uint32_t ms,const Input& in) {
     for(int i=0;i<320*240;i++) buf[i]=0;
-    eye(buf,in,t,k,1);
-    eye(buf,in,t,k,-1);
+    paths(ms,in,[&](const Outline& body,const Outline& pupil,float visible){
+      raster.paint(buf,body,pupil,Color(in.shell),Color(in.light),visible);
+    });
   }
 };
 } // namespace candle

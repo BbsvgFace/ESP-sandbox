@@ -1,6 +1,13 @@
 # Candle eyes for ESP32-S3
 
-Open [preview.html](preview.html) locally after downloading it. Select **Play Seaglass** to watch Circle, Dot, Cat and Acorn in the order shown in the second recording. The replay pauses at the end. For manual control, move the pointer over the idle eyes or drag on a touchscreen. Pick a split swatch to set both colors. Select **Cycle moods** to run through all eleven expressions. The single file runs the C++ rasterizer compiled to WebAssembly without a server or network connection.
+Open [preview.html](preview.html) locally after downloading it. Select **Play Seaglass** to watch Circle, Dot, Cat and Acorn in the order shown in the second recording. The replay pauses at the end. For manual control, move the pointer over the idle eyes or drag on a touchscreen. Pick a split swatch to set both colors. Select **Cycle moods** to run through all eleven expressions. The preview runs offline and draws SVG paths from the C++ motion engine.
+
+## Vector artwork
+
+- **Save SVG** captures the displayed pose, including mid-blink or chat placement. Pause to hold a pose. The exported SVG has a separate black background, two eye groups and clipped pupil paths. Remove the background rectangle for transparency.
+- **Save idle loop** exports the 40.9 s idle motion using your selected palette and pupil. Open it in a browser that supports SVG animation. The SVG uses declarative path and opacity animation without embedded images, scripts or external files. Some design tools import only the first frame.
+- **Expand** fills the browser window and keeps the 4:3 viewBox centered. Press Escape or Close to return. The preview uses the full palette colors. The ESP screen remains limited to 320 × 240 RGB565 and uses the existing antialiased rasterizer.
+- For a custom vector renderer, call `eyes.paths(now, state, paint)` once per frame. The callback receives `(const candle::Outline& eye, const candle::Outline& pupil, float opacity)` for the left eye and then the right. Each outline starts at point 0 and uses cubic segments through points 1–3, 4–6, 7–9 and 10–11–0. Clip each pupil to its own outline. The opacity applies only to the pupil.
 
 ## Handoff for the integration AI
 
@@ -67,9 +74,10 @@ Use Zig 0.14.1 and Node. Run these commands at the repository root. The first co
 ```sh
 node variants/candle/stage.mjs
 zig c++ -target wasm32-freestanding -std=c++17 -O3 -nostdlib -fno-exceptions -fno-rtti -c variants/candle/preview/bridge.cpp -o build/bridge.o
-zig wasm-ld --no-entry --export=frame --allow-undefined --strip-all build/bridge.o -o build/candle.wasm
+zig wasm-ld --no-entry --export=frame --export=paths --allow-undefined --strip-all build/bridge.o -o build/candle.wasm
 node variants/candle/preview/check.mjs
 node variants/candle/preview/embed.mjs
+node variants/candle/preview/export.mjs
 ```
 
-Use `node variants/candle/preview/check.mjs --sheet` to save all eleven poses and the chat position in `build/sheet.bmp`. The checks exercise the actual RGB565 data, including clock rollover, gaze direction, blink timing and frame bounds.
+The export script writes every palette and shape as editable stills to `build/svg/poses`, plus eight Candle and Seaglass animations to `build/svg/loops`. Edit `preview/vector.mjs` and run `embed.mjs` to refresh the inline preview code. Use `node variants/candle/preview/check.mjs --sheet` to save all eleven poses and the chat position in `build/sheet.bmp`. The checks exercise the actual RGB565 data, including clock rollover, gaze direction, blink timing and frame bounds.

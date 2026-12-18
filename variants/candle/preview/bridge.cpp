@@ -2,8 +2,7 @@
 
 static uint16_t pixels[320*240];
 static candle::Face face;
-extern "C" uint16_t* frame(uint32_t ms,int mood,int shape,int flags,float x,float y,
-                           uint32_t shell,uint32_t light) {
+static candle::Input controls(int mood,int shape,int flags,float x,float y) {
   candle::Input in;
   in.mood=static_cast<candle::Mood>(mood);
   in.shape=static_cast<candle::Shape>(shape);
@@ -12,6 +11,25 @@ extern "C" uint16_t* frame(uint32_t ms,int mood,int shape,int flags,float x,floa
   in.steer=flags&4;
   in.follow=flags&16;
   in.x=x; in.y=y;
+  return in;
+}
+
+// Two sets of 24 eye coordinates, 24 pupil coordinates and one opacity.
+extern "C" float* paths(uint32_t ms,int mood,int shape,int flags,float x,float y) {
+  static float result[98];
+  float* out=result;
+  face.paths(ms,controls(mood,shape,flags,x,y),
+    [&](const candle::Outline& body,const candle::Outline& pupil,float visible) {
+      for(auto v:body.p) { *out++=v.x; *out++=v.y; }
+      for(auto v:pupil.p) { *out++=v.x; *out++=v.y; }
+      *out++=visible;
+    });
+  return result;
+}
+
+extern "C" uint16_t* frame(uint32_t ms,int mood,int shape,int flags,float x,float y,
+                           uint32_t shell,uint32_t light) {
+  auto in=controls(mood,shape,flags,x,y);
   if (flags&8) { in.shell=shell; in.light=light; }
   face.draw(pixels,ms,in);
   return pixels;
